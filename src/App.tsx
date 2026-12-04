@@ -116,6 +116,7 @@ export default function App() {
       setIsPrimaryAdmin(status.isPrimaryAdmin);
       if (status.isAdmin) {
         setShowAdminModal(false);
+        void loadAll();
       }
     } catch (err) {
       setAuthError(formatAuthErrorMessage(err));
@@ -257,7 +258,12 @@ export default function App() {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id === 'summary' || tab.id === 'personSummary') {
+                    void loadAll();
+                  }
+                }}
                 className={`h-16 inline-flex items-center text-sm sm:text-base font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   currentTab === tab.id
                     ? 'border-indigo-600 text-indigo-700'

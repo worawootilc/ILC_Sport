@@ -19,7 +19,14 @@ const GAS_STORAGE_KEY = 'sports_gas_endpoint_url';
 export function getActiveEndpointUrl(): string {
   const stored = typeof window !== 'undefined' ? window.localStorage.getItem(GAS_STORAGE_KEY) : null;
   if (stored && stored.trim()) {
-    return stored.trim();
+    const trimmed = stored.trim();
+    if (
+      /^https?:\/\//i.test(trimmed) &&
+      !trimmed.includes('docs.google.com/spreadsheets') &&
+      !(trimmed.includes('script.google.com') && trimmed.includes('/projects/'))
+    ) {
+      return trimmed;
+    }
   }
   const envUrl = import.meta.env.VITE_GAS_URL;
   if (typeof envUrl === 'string' && envUrl.trim()) {
@@ -64,6 +71,26 @@ function toNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(num) ? num : fallback;
 }
 
+function parseRoleValue(value: unknown): ActiveRole | null {
+  if (value === true) return 'ตัวจริง';
+  if (typeof value !== 'string') return null;
+  const s = value.trim();
+  if (!s || s === '-' || s === 'ไม่ลง') return null;
+  if (s === 'สำรอง' || s.includes('สำรอง')) return 'สำรอง';
+  if (
+    s === 'ตัวจริง' ||
+    s.includes('ตัวจริง') ||
+    s === '✓' ||
+    s === 'ลง' ||
+    s === 'ลงแข่ง' ||
+    s === '1' ||
+    s.toLowerCase() === 'true'
+  ) {
+    return 'ตัวจริง';
+  }
+  return null;
+}
+
 export function extractRolesFromRegistration(
   reg: Partial<RegistrationRecord> & Record<string, unknown>,
   sports: SportConfig[],
@@ -72,10 +99,9 @@ export function extractRolesFromRegistration(
 
   if (reg.roles && typeof reg.roles === 'object' && !Array.isArray(reg.roles)) {
     for (const [k, v] of Object.entries(reg.roles as Record<string, unknown>)) {
-      if (v === 'ตัวจริง' || v === 'สำรอง') {
-        result[k] = v;
-      } else if (v === '✓' || v === true) {
-        result[k] = 'ตัวจริง';
+      const parsed = parseRoleValue(v);
+      if (parsed) {
+        result[k] = parsed;
       }
     }
   }
@@ -95,11 +121,9 @@ export function extractRolesFromRegistration(
   }
 
   for (const sport of sports) {
-    const val = reg[sport.name];
-    if (val === 'ตัวจริง' || val === 'สำรอง') {
-      result[sport.name] = val;
-    } else if (val === '✓') {
-      result[sport.name] = 'ตัวจริง';
+    const parsed = parseRoleValue(reg[sport.name]);
+    if (parsed) {
+      result[sport.name] = parsed;
     }
   }
 
@@ -202,7 +226,148 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
     })
     .filter((r) => r.name.length > 0);
 
-  // Build sportSummary from response or compute dynamically
+  // Build personSummary first so registrations & sportSummary stay 100% synced with Google Sheet
+  const rawPersonSummary = Array.isArray(obj.personSummary) ? obj.personSummary : [];
+  let personSummary: PersonSummaryItem[];
+
+  if (rawPersonSummary.length > 0) {
+    personSummary = rawPersonSummary
+      .map((item) => {
+        const p = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        const sportValues: Record<string, string> = {};
+        const rawSportValues =
+          p.sportValues && typeof p.sportValues === 'object'
+            ? (p.sportValues as Record<string, unknown>)
+            : null;
+
+        const mainSports = toStringArray(p.mainSports ?? p['ตัวจริง (กีฬา)']);
+        const subSports = toStringArray(p.subSports ?? p['สำรอง (กีฬา)']);
+
+        for (const sport of sports) {
+          const val = rawSportValues ? rawSportValues[sport.name] : p[sport.name];
+          const parsedRole = parseRoleValue(val);
+          if (parsedRole === 'ตัวจริง') {
+            sportValues[sport.name] = '✓';
+            if (!mainSports.includes(sport.name)) {
+              mainSports.push(sport.name);
+            }
+          } else if (parsedRole === 'สำรอง') {
+            sportValues[sport.name] = 'สำรอง';
+            if (!subSports.includes(sport.name)) {
+              subSports.push(sport.name);
+            }
+          } else if (mainSports.includes(sport.name)) {
+            sportValues[sport.name] = '✓';
+          } else if (subSports.includes(sport.name)) {
+            sportValues[sport.name] = 'สำรอง';
+          } else {
+            sportValues[sport.name] = '';
+          }
+        }
+
+        const weightRaw = p.weight ?? p['น้ำหนัก (กก.)'] ?? p['น้ำหนัก'];
+        const weightNum =
+          weightRaw === '' || weightRaw === null || weightRaw === undefined ? null : Number(weightRaw);
+        const totalSports = toNumber(
+          p.totalSports ?? p['จำนวนกีฬาที่ลง'],
+          mainSports.length + subSports.length,
+        );
+        const statusStr = String(p.status ?? p['สถานะ'] ?? '').trim();
+        const status: 'ลงทะเบียนแล้ว' | 'ยังไม่ลงทะเบียน' =
+          statusStr === 'ลงทะเบียนแล้ว' || (statusStr !== 'ยังไม่ลงทะเบียน' && totalSports > 0)
+            ? 'ลงทะเบียนแล้ว'
+            : 'ยังไม่ลงทะเบียน';
+
+        return {
+          name: String(p.name ?? p['ชื่อ-สกุล'] ?? p['ชื่อ'] ?? '').trim(),
+          gender: String(p.gender ?? p['เพศ'] ?? '').trim(),
+          status,
+          weight: weightNum !== null && Number.isFinite(weightNum) && weightNum > 0 ? weightNum : null,
+          sportValues,
+          totalSports,
+          mainCount: toNumber(p.mainCount ?? p['✓ ตัวจริง'], mainSports.length),
+          subCount: toNumber(p.subCount ?? p['สำรอง'], subSports.length),
+          mainSports,
+          subSports,
+          position: String(p.position ?? p['ตำแหน่งที่สนใจ'] ?? '').trim(),
+          substitute: String(p.substitute ?? p['ยินดีเป็นตัวสำรอง'] ?? '-').trim() || '-',
+          note: String(p.note ?? p['หมายเหตุ'] ?? '').trim(),
+        };
+      })
+      .filter((p) => p.name.length > 0);
+  } else {
+    const regMap = new Map<string, RegistrationRecord>();
+    for (const r of registrations) {
+      regMap.set(r.name.trim().toLowerCase(), r);
+    }
+    personSummary = roster.map((person) => {
+      const reg = regMap.get(person.name.trim().toLowerCase());
+      const sportValues: Record<string, string> = {};
+      const mainSports: string[] = [];
+      const subSports: string[] = [];
+      for (const sport of sports) {
+        const role = reg?.roles[sport.name];
+        if (role === 'ตัวจริง') {
+          sportValues[sport.name] = '✓';
+          mainSports.push(sport.name);
+        } else if (role === 'สำรอง') {
+          sportValues[sport.name] = 'สำรอง';
+          subSports.push(sport.name);
+        } else {
+          sportValues[sport.name] = '';
+        }
+      }
+      const totalSports = mainSports.length + subSports.length;
+      return {
+        name: person.name,
+        gender: reg?.gender || person.gender,
+        status: reg && totalSports > 0 ? 'ลงทะเบียนแล้ว' : 'ยังไม่ลงทะเบียน',
+        weight: reg?.weight ?? null,
+        sportValues,
+        totalSports,
+        mainCount: mainSports.length,
+        subCount: subSports.length,
+        mainSports,
+        subSports,
+        position: reg?.position || '',
+        substitute: reg?.substitute || '-',
+        note: reg?.note || '',
+      };
+    });
+  }
+
+  // Ensure registrations reflect personSummary if GAS returned sport marks in personSummary
+  const regByName = new Map<string, RegistrationRecord>();
+  for (const reg of registrations) {
+    regByName.set(reg.name.trim().toLowerCase(), reg);
+  }
+  for (const person of personSummary) {
+    if (person.mainSports.length === 0 && person.subSports.length === 0) continue;
+    const key = person.name.trim().toLowerCase();
+    const existingReg = regByName.get(key);
+    const derivedRoles: Record<string, ActiveRole> = {};
+    for (const s of person.mainSports) derivedRoles[s] = 'ตัวจริง';
+    for (const s of person.subSports) derivedRoles[s] = 'สำรอง';
+    if (!existingReg) {
+      const synthesized: RegistrationRecord = {
+        name: person.name,
+        gender: person.gender,
+        weight: person.weight,
+        roles: derivedRoles,
+        sports: Object.keys(derivedRoles),
+        position: person.position,
+        substitute: person.substitute,
+        note: person.note,
+      };
+      registrations.push(synthesized);
+      regByName.set(key, synthesized);
+    } else if (Object.keys(existingReg.roles).length === 0) {
+      existingReg.roles = derivedRoles;
+      existingReg.sports = Object.keys(derivedRoles);
+    }
+  }
+
+  // Build sportSummary from response or compute dynamically from enriched registrations
   const rawSportSummary = obj.sportSummary;
   let sportSummaryList: Array<Record<string, unknown>> = [];
   if (Array.isArray(rawSportSummary)) {
@@ -286,113 +451,6 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
     });
   }
 
-  // Build personSummary from response or compute 1 row per person in roster
-  const rawPersonSummary = Array.isArray(obj.personSummary) ? obj.personSummary : [];
-  let personSummary: PersonSummaryItem[];
-
-  if (rawPersonSummary.length > 0) {
-    personSummary = rawPersonSummary
-      .map((item) => {
-        const p = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
-        const sportValues: Record<string, string> = {};
-        const rawSportValues =
-          p.sportValues && typeof p.sportValues === 'object'
-            ? (p.sportValues as Record<string, unknown>)
-            : null;
-
-        const mainSports = toStringArray(p.mainSports ?? p['ตัวจริง (กีฬา)']);
-        const subSports = toStringArray(p.subSports ?? p['สำรอง (กีฬา)']);
-
-        for (const sport of sports) {
-          const val = rawSportValues ? rawSportValues[sport.name] : p[sport.name];
-          if (val !== undefined && val !== null && String(val).trim() !== '') {
-            const str = String(val).trim();
-            sportValues[sport.name] = str;
-            if ((str === '✓' || str === 'ตัวจริง') && !mainSports.includes(sport.name)) {
-              mainSports.push(sport.name);
-            } else if (str === 'สำรอง' && !subSports.includes(sport.name)) {
-              subSports.push(sport.name);
-            }
-          } else if (mainSports.includes(sport.name)) {
-            sportValues[sport.name] = '✓';
-          } else if (subSports.includes(sport.name)) {
-            sportValues[sport.name] = 'สำรอง';
-          } else {
-            sportValues[sport.name] = '';
-          }
-        }
-
-        const weightRaw = p.weight ?? p['น้ำหนัก (กก.)'] ?? p['น้ำหนัก'];
-        const weightNum =
-          weightRaw === '' || weightRaw === null || weightRaw === undefined ? null : Number(weightRaw);
-        const totalSports = toNumber(
-          p.totalSports ?? p['จำนวนกีฬาที่ลง'],
-          mainSports.length + subSports.length,
-        );
-        const statusStr = String(p.status ?? p['สถานะ'] ?? '').trim();
-        const status: 'ลงทะเบียนแล้ว' | 'ยังไม่ลงทะเบียน' =
-          statusStr === 'ลงทะเบียนแล้ว' || (statusStr !== 'ยังไม่ลงทะเบียน' && totalSports > 0)
-            ? 'ลงทะเบียนแล้ว'
-            : 'ยังไม่ลงทะเบียน';
-
-        return {
-          name: String(p.name ?? p['ชื่อ-สกุล'] ?? p['ชื่อ'] ?? '').trim(),
-          gender: String(p.gender ?? p['เพศ'] ?? '').trim(),
-          status,
-          weight: weightNum !== null && Number.isFinite(weightNum) && weightNum > 0 ? weightNum : null,
-          sportValues,
-          totalSports,
-          mainCount: toNumber(p.mainCount ?? p['✓ ตัวจริง'], mainSports.length),
-          subCount: toNumber(p.subCount ?? p['สำรอง'], subSports.length),
-          mainSports,
-          subSports,
-          position: String(p.position ?? p['ตำแหน่งที่สนใจ'] ?? '').trim(),
-          substitute: String(p.substitute ?? p['ยินดีเป็นตัวสำรอง'] ?? '-').trim() || '-',
-          note: String(p.note ?? p['หมายเหตุ'] ?? '').trim(),
-        };
-      })
-      .filter((p) => p.name.length > 0);
-  } else {
-    const regMap = new Map<string, RegistrationRecord>();
-    for (const r of registrations) {
-      regMap.set(r.name.trim().toLowerCase(), r);
-    }
-    personSummary = roster.map((person) => {
-      const reg = regMap.get(person.name.trim().toLowerCase());
-      const sportValues: Record<string, string> = {};
-      const mainSports: string[] = [];
-      const subSports: string[] = [];
-      for (const sport of sports) {
-        const role = reg?.roles[sport.name];
-        if (role === 'ตัวจริง') {
-          sportValues[sport.name] = '✓';
-          mainSports.push(sport.name);
-        } else if (role === 'สำรอง') {
-          sportValues[sport.name] = 'สำรอง';
-          subSports.push(sport.name);
-        } else {
-          sportValues[sport.name] = '';
-        }
-      }
-      const totalSports = mainSports.length + subSports.length;
-      return {
-        name: person.name,
-        gender: reg?.gender || person.gender,
-        status: reg && totalSports > 0 ? 'ลงทะเบียนแล้ว' : 'ยังไม่ลงทะเบียน',
-        weight: reg?.weight ?? null,
-        sportValues,
-        totalSports,
-        mainCount: mainSports.length,
-        subCount: subSports.length,
-        mainSports,
-        subSports,
-        position: reg?.position || '',
-        substitute: reg?.substitute || '-',
-        note: reg?.note || '',
-      };
-    });
-  }
-
   return {
     ok: obj.ok !== false && obj.success !== false,
     success: obj.ok !== false && obj.success !== false,
@@ -407,7 +465,9 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
 
 export async function fetchSportsData(): Promise<SportsApiResponse> {
   const endpoint = getActiveEndpointUrl();
-  const res = await fetch(endpoint, {method: 'GET'});
+  const separator = endpoint.includes('?') ? '&' : '?';
+  const freshUrl = `${endpoint}${separator}_t=${Date.now()}`;
+  const res = await fetch(freshUrl, {method: 'GET'});
 
   if (!res.ok) {
     throw new Error(`โหลดข้อมูลไม่สำเร็จ (${res.status})`);
