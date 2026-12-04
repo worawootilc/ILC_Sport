@@ -177,23 +177,23 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
       {/* Toolbar */}
       <div className="p-5 border-b border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">
+          <h2 className="text-xl font-bold text-slate-900">
             ตารางสรุปรายคน ({personSummary.length} คน)
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-sm text-slate-500 mt-0.5">
             แสดงรายชื่อทุกคนในระบบจาก personSummary · แถวสีแดงอ่อนคือผู้ที่ยังไม่ลงทะเบียน
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ค้นหาชื่อ-สกุล..."
-              className="h-10 pl-9 pr-3.5 w-full sm:w-56 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+              className="h-11 pl-10 pr-3.5 w-full sm:w-56 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
             />
           </div>
 
@@ -213,7 +213,7 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setStatusFilter(item.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                className={`px-3.5 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                   statusFilter === item.id
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -228,9 +228,9 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
             type="button"
             onClick={handleDownloadCsv}
             disabled={filteredRows.length === 0}
-            className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-4 h-4" />
             ดาวน์โหลด CSV
           </button>
         </div>
@@ -238,35 +238,35 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
 
       {/* Horizontal scroll table with sticky name column on mobile */}
       {filteredRows.length === 0 ? (
-        <div className="py-12 px-6 text-center text-sm text-slate-500">
+        <div className="py-12 px-6 text-center text-base text-slate-500">
           ไม่พบรายชื่อที่ตรงกับเงื่อนไขการค้นหา
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
-                <th className="sticky left-0 z-20 bg-slate-50 py-3 px-4 whitespace-nowrap shadow-[1px_0_0_0_rgba(226,232,240,1)]">
+              <tr className="border-b border-slate-200 bg-slate-50 text-sm font-semibold text-slate-700">
+                <th className="sticky left-0 z-20 bg-slate-50 py-3.5 px-4 whitespace-nowrap shadow-[1px_0_0_0_rgba(226,232,240,1)]">
                   ชื่อ-สกุล
                 </th>
-                <th className="py-3 px-3 whitespace-nowrap">เพศ</th>
-                <th className="py-3 px-3 whitespace-nowrap">สถานะ</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">น้ำหนัก</th>
+                <th className="py-3.5 px-3 whitespace-nowrap">เพศ</th>
+                <th className="py-3.5 px-3 whitespace-nowrap">สถานะ</th>
+                <th className="py-3.5 px-3 text-right whitespace-nowrap">น้ำหนัก</th>
                 {sportColumns.map((sportName) => (
-                  <th key={sportName} className="py-3 px-3 text-center whitespace-nowrap">
+                  <th key={sportName} className="py-3.5 px-3 text-center whitespace-nowrap">
                     {sportName}
                   </th>
                 ))}
-                <th className="py-3 px-3 text-center whitespace-nowrap">จำนวนกีฬาที่ลง</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">✓ ตัวจริง</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">สำรอง</th>
-                <th className="py-3 px-4 whitespace-nowrap">ตัวจริง (กีฬา)</th>
-                <th className="py-3 px-4 whitespace-nowrap">สำรอง (กีฬา)</th>
-                <th className="py-3 px-3 text-center whitespace-nowrap">ยินดีเป็นตัวสำรอง</th>
-                <th className="py-3 px-4 text-right whitespace-nowrap">จัดการ</th>
+                <th className="py-3.5 px-3 text-center whitespace-nowrap">จำนวนกีฬาที่ลง</th>
+                <th className="py-3.5 px-3 text-center whitespace-nowrap">✓ ตัวจริง</th>
+                <th className="py-3.5 px-3 text-center whitespace-nowrap">สำรอง</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">ตัวจริง (กีฬา)</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">สำรอง (กีฬา)</th>
+                <th className="py-3.5 px-3 text-center whitespace-nowrap">ยินดีเป็นตัวสำรอง</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">จัดการ</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200/70 text-sm">
+            <tbody className="divide-y divide-slate-200/70 text-base">
               {filteredRows.map((person) => {
                 const isUnregistered = person.status === 'ยังไม่ลงทะเบียน';
                 const rowBg = isUnregistered ? 'bg-red-50/90 hover:bg-red-100/70' : 'bg-white hover:bg-slate-50';
@@ -276,40 +276,40 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
                 return (
                   <tr key={person.name} className={`transition-colors ${rowBg}`}>
                     <td
-                      className={`sticky left-0 z-10 py-3 px-4 font-medium text-slate-900 whitespace-nowrap shadow-[1px_0_0_0_rgba(226,232,240,1)] ${stickyBg}`}
+                      className={`sticky left-0 z-10 py-3.5 px-4 font-medium text-slate-900 whitespace-nowrap shadow-[1px_0_0_0_rgba(226,232,240,1)] ${stickyBg}`}
                     >
                       {person.name}
                     </td>
-                    <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-slate-700 whitespace-nowrap">
                       {person.gender || '-'}
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <span
-                        className={`text-xs font-semibold ${
+                        className={`text-sm font-semibold ${
                           isUnregistered ? 'text-red-700' : 'text-emerald-700'
                         }`}
                       >
                         {person.status}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-right text-slate-700 tabular-nums whitespace-nowrap">
                       {person.weight ? `${person.weight} กก.` : '-'}
                     </td>
 
                     {sportColumns.map((sportName) => {
                       const val = person.sportValues[sportName] ?? '';
                       return (
-                        <td key={sportName} className="py-3 px-3 text-center whitespace-nowrap">
+                        <td key={sportName} className="py-3.5 px-3 text-center whitespace-nowrap">
                           {val === '✓' || val === 'ตัวจริง' ? (
                             <span
                               title="ตัวจริง"
                               aria-label="ตัวจริง"
-                              className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-100 text-emerald-700"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 text-emerald-700"
                             >
                               <Check className="w-4 h-4 stroke-[2.5]" />
                             </span>
                           ) : val === 'สำรอง' ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold">
                               สำรอง
                             </span>
                           ) : (
@@ -319,44 +319,44 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
                       );
                     })}
 
-                    <td className="py-3 px-3 text-center font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-center font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                       {person.totalSports}
                     </td>
-                    <td className="py-3 px-3 text-center whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
                       {person.mainCount > 0 ? (
-                        <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold tabular-nums">
+                        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-sm font-semibold tabular-nums">
                           ✓ ตัวจริง ({person.mainCount})
                         </span>
                       ) : (
-                        <span className="text-xs text-slate-400">-</span>
+                        <span className="text-sm text-slate-400">-</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-center whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
                       {person.subCount > 0 ? (
-                        <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold tabular-nums">
+                        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-sm font-semibold tabular-nums">
                           สำรอง ({person.subCount})
                         </span>
                       ) : (
-                        <span className="text-xs text-slate-400">-</span>
+                        <span className="text-sm text-slate-400">-</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-700 min-w-[160px]">
+                    <td className="py-3.5 px-4 text-sm text-slate-700 min-w-[170px]">
                       {person.mainSports.length > 0 ? person.mainSports.join(', ') : '-'}
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-600 min-w-[140px]">
+                    <td className="py-3.5 px-4 text-sm text-slate-600 min-w-[150px]">
                       {person.subSports.length > 0 ? person.subSports.join(', ') : '-'}
                     </td>
-                    <td className="py-3 px-3 text-center text-xs text-slate-700 whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-center text-sm text-slate-700 whitespace-nowrap">
                       {person.substitute || '-'}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onEditPerson(person.name)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 transition-colors"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-4 h-4" />
                           {isUnregistered ? 'ลงทะเบียน' : 'แก้ไข'}
                         </button>
                         {canDelete && !isUnregistered && (
@@ -366,14 +366,14 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
                                 type="button"
                                 disabled={deletingName === person.name}
                                 onClick={() => handleConfirmDelete(person.name)}
-                                className="px-2 py-1.5 rounded-md text-xs font-semibold bg-red-600 text-white hover:bg-red-700"
+                                className="px-2.5 py-1.5 rounded-md text-sm font-semibold bg-red-600 text-white hover:bg-red-700"
                               >
                                 ยืนยัน
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteName(null)}
-                                className="px-2 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100"
+                                className="px-2.5 py-1.5 rounded-md text-sm font-medium text-slate-600 hover:bg-slate-100"
                               >
                                 ยกเลิก
                               </button>
@@ -383,9 +383,9 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
                               type="button"
                               aria-label={`ยกเลิกลงทะเบียน ${person.name}`}
                               onClick={() => setConfirmDeleteName(person.name)}
-                              className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-100/70 transition-colors"
+                              className="p-2 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-100/70 transition-colors"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           )
                         )}
@@ -398,7 +398,7 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
 
             {/* Footer Total Row */}
             <tfoot>
-              <tr className="border-t-2 border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800">
+              <tr className="border-t-2 border-slate-200 bg-slate-50 text-sm font-semibold text-slate-800">
                 <td className="sticky left-0 z-10 bg-slate-50 py-3.5 px-4 whitespace-nowrap shadow-[1px_0_0_0_rgba(226,232,240,1)]">
                   รวม ✓ ตัวจริง (ชาย / หญิง)
                 </td>
@@ -410,7 +410,7 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
                   return (
                     <td key={sportName} className="py-3.5 px-3 text-center whitespace-nowrap tabular-nums">
                       <div className="text-emerald-700 font-bold">✓ {stat.total} คน</div>
-                      <div className="text-[11px] font-normal text-slate-500 mt-0.5">
+                      <div className="text-xs font-normal text-slate-500 mt-0.5">
                         ช {stat.male} · ญ {stat.female}
                       </div>
                     </td>

@@ -130,12 +130,12 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('register')}
-            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 text-left"
+            className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 text-left"
           >
             กีฬาสี 5 สำนัก
           </button>
 
-          <nav aria-label="เมนูหลัก" className="flex items-center gap-4 sm:gap-6 overflow-x-auto">
+          <nav aria-label="เมนูหลัก" className="flex items-center gap-5 sm:gap-7 overflow-x-auto">
             {(
               [
                 {id: 'register', label: 'ลงทะเบียน'},
@@ -147,7 +147,7 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`h-16 inline-flex items-center text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-16 inline-flex items-center text-sm sm:text-base font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === tab.id
                     ? 'border-indigo-600 text-indigo-700'
                     : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -163,9 +163,9 @@ export default function App() {
               type="button"
               onClick={() => void loadAll()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">รีเฟรชข้อมูล</span>
               <span className="sm:hidden">รีเฟรช</span>
             </button>
@@ -177,16 +177,16 @@ export default function App() {
         {loadError && (
           <div
             role="alert"
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 border border-red-200 px-4 py-3.5 text-base text-red-800"
           >
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
               <span>{loadError}</span>
             </div>
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="px-3 py-1.5 rounded-md bg-white border border-red-200 text-xs font-medium text-red-800 hover:bg-red-100/60"
+              className="px-3.5 py-2 rounded-md bg-white border border-red-200 text-sm font-medium text-red-800 hover:bg-red-100/60"
             >
               ลองอีกครั้ง
             </button>
@@ -234,7 +234,7 @@ export default function App() {
       </main>
 
       <footer className="border-t border-slate-200 bg-white mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-sm text-slate-500">
           <span>
             แหล่งข้อมูล:{' '}
             <span className="font-medium text-slate-700">
@@ -260,7 +260,7 @@ export default function App() {
         >
           <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 shadow-lg">
             <div className="flex items-center justify-between gap-4">
-              <h2 id="endpoint-modal-title" className="text-base font-semibold text-slate-900">
+              <h2 id="endpoint-modal-title" className="text-lg font-semibold text-slate-900">
                 เชื่อมต่อ Google Apps Script Web App
               </h2>
               <button
@@ -269,10 +269,10 @@ export default function App() {
                 onClick={() => setShowEndpointModal(false)}
                 className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
               วาง URL ของ <strong>Google Apps Script Web App</strong> (ไม่ใช่ลิงก์หน้า docs.google.com/spreadsheets)
               หรือเว้นว่างไว้เพื่อใช้ฐานข้อมูลในเซิร์ฟเวอร์
             </p>
@@ -285,10 +285,10 @@ export default function App() {
                 setEndpointError(null);
               }}
               placeholder="https://script.google.com/macros/s/.../exec"
-              className="mt-4 w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+              className="mt-4 w-full h-11 px-3.5 rounded-lg border border-slate-300 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
             />
             {endpointError && (
-              <p className="mt-2 text-xs text-red-600 leading-relaxed">{endpointError}</p>
+              <p className="mt-2 text-sm text-red-600 leading-relaxed">{endpointError}</p>
             )}
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
@@ -301,14 +301,14 @@ export default function App() {
                   setShowEndpointModal(false);
                   void loadAll();
                 }}
-                className="px-3.5 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100"
+                className="px-4 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100"
               >
                 ใช้ค่าเริ่มต้นของระบบ
               </button>
               <button
                 type="button"
                 onClick={handleSaveEndpoint}
-                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                className="px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold"
               >
                 บันทึกการเชื่อมต่อ
               </button>

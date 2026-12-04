@@ -103,35 +103,35 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
       {/* KPI Overview */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">ลงทะเบียนแล้ว</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
+          <div className="text-sm font-medium text-slate-500">ลงทะเบียนแล้ว</div>
+          <div className="mt-1 text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums">
             {overviewStats.registeredCount}
-            <span className="text-sm font-normal text-slate-500">/{overviewStats.totalRoster} คน</span>
+            <span className="text-base font-normal text-slate-500">/{overviewStats.totalRoster} คน</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">ยังไม่ลงกีฬาใดเลย</div>
-          <div className="mt-1 text-2xl font-bold text-amber-700 tabular-nums">
+          <div className="text-sm font-medium text-slate-500">ยังไม่ลงกีฬาใดเลย</div>
+          <div className="mt-1 text-2xl sm:text-3xl font-bold text-amber-700 tabular-nums">
             {unregisteredRoster.length}{' '}
-            <span className="text-sm font-normal text-slate-500">คน</span>
+            <span className="text-base font-normal text-slate-500">คน</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">กีฬาที่ครบตามกติกา</div>
-          <div className="mt-1 text-2xl font-bold text-emerald-700 tabular-nums">
+          <div className="text-sm font-medium text-slate-500">กีฬาที่ครบตามกติกา</div>
+          <div className="mt-1 text-2xl sm:text-3xl font-bold text-emerald-700 tabular-nums">
             {overviewStats.completeSports}
-            <span className="text-sm font-normal text-slate-500">/{overviewStats.totalSports}</span>
+            <span className="text-base font-normal text-slate-500">/{overviewStats.totalSports}</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">เกิน / ผิดเงื่อนไข</div>
+          <div className="text-sm font-medium text-slate-500">เกิน / ผิดเงื่อนไข</div>
           <div
-            className={`mt-1 text-2xl font-bold tabular-nums ${
+            className={`mt-1 text-2xl sm:text-3xl font-bold tabular-nums ${
               overviewStats.issueSports > 0 ? 'text-red-600' : 'text-slate-900'
             }`}
           >
             {overviewStats.issueSports}{' '}
-            <span className="text-sm font-normal text-slate-500">กีฬา</span>
+            <span className="text-base font-normal text-slate-500">กีฬา</span>
           </div>
         </div>
       </div>
@@ -140,8 +140,8 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
       <section>
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">สรุปสถานะแยกตามชนิดกีฬา</h2>
-            <p className="text-sm text-slate-500 mt-0.5">
+            <h2 className="text-xl font-bold text-slate-900">สรุปสถานะแยกตามชนิดกีฬา</h2>
+            <p className="text-sm sm:text-base text-slate-500 mt-0.5">
               เทียบจำนวนผู้สมัคร ชาย/หญิง และน้ำหนักรวมกับเกณฑ์กติกาของแต่ละสำนัก
             </p>
           </div>
@@ -149,9 +149,9 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition-colors whitespace-nowrap shrink-0"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             รีเฟรชข้อมูล
           </button>
         </div>
@@ -165,27 +165,27 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             return (
               <article
                 key={sport.name}
-                className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between"
+                className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-2">
-                        <h3 className="text-base font-semibold text-slate-900">{sport.name}</h3>
+                        <h3 className="text-lg font-bold text-slate-900">{sport.name}</h3>
                         {sport.host && (
-                          <span className="text-xs text-slate-500">({sport.host})</span>
+                          <span className="text-sm text-slate-500">({sport.host})</span>
                         )}
                       </div>
                       {sport.rule && (
-                        <p className="text-xs text-slate-500 mt-1 leading-relaxed">{sport.rule}</p>
+                        <p className="text-sm text-slate-500 mt-1 leading-relaxed">{sport.rule}</p>
                       )}
                     </div>
                     <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 ${badge.classes}`}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md border text-sm font-semibold whitespace-nowrap shrink-0 ${badge.classes}`}
                     >
-                      {badge.kind === 'complete' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                      {badge.kind === 'short' && <Clock className="w-3.5 h-3.5" />}
-                      {badge.kind === 'error' && <AlertCircle className="w-3.5 h-3.5" />}
+                      {badge.kind === 'complete' && <CheckCircle2 className="w-4 h-4" />}
+                      {badge.kind === 'short' && <Clock className="w-4 h-4" />}
+                      {badge.kind === 'error' && <AlertCircle className="w-4 h-4" />}
                       {badge.label}
                     </span>
                   </div>
@@ -193,20 +193,20 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                   {/* Metrics */}
                   <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-3 gap-3">
                     <div>
-                      <div className="text-[11px] font-medium text-slate-500">ตัวจริง</div>
-                      <div className="mt-0.5 text-base font-semibold text-slate-900 tabular-nums">
+                      <div className="text-xs sm:text-sm font-medium text-slate-500">ตัวจริง</div>
+                      <div className="mt-0.5 text-lg font-bold text-slate-900 tabular-nums">
                         {sport.mainCount}/{sport.main} คน
                       </div>
                     </div>
                     <div>
-                      <div className="text-[11px] font-medium text-slate-500">สำรอง</div>
-                      <div className="mt-0.5 text-base font-semibold text-slate-900 tabular-nums">
+                      <div className="text-xs sm:text-sm font-medium text-slate-500">สำรอง</div>
+                      <div className="mt-0.5 text-lg font-bold text-slate-900 tabular-nums">
                         {sport.subCount}/{sport.sub} คน
                       </div>
                     </div>
                     <div>
-                      <div className="text-[11px] font-medium text-slate-500">ชาย / หญิง (ตัวจริง)</div>
-                      <div className="mt-0.5 text-sm font-semibold text-slate-900 tabular-nums">
+                      <div className="text-xs sm:text-sm font-medium text-slate-500">ชาย / หญิง (ตัวจริง)</div>
+                      <div className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
                         ช {sport.mainMale} · ญ {sport.mainFemale}
                       </div>
                     </div>
@@ -214,9 +214,9 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
 
                   {/* Total Weight for Tug of War */}
                   {isTugOfWar && (
-                    <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-sm">
                       <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
-                        <Scale className="w-3.5 h-3.5 text-slate-500" />
+                        <Scale className="w-4 h-4 text-slate-500" />
                         น้ำหนักรวมตัวจริง (เกณฑ์ ≤ 550 กก.)
                       </span>
                       <span
@@ -232,13 +232,13 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                   {/* Separate Main & Sub lists */}
                   <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <div className="text-xs font-semibold text-emerald-800 mb-2">
+                      <div className="text-sm font-semibold text-emerald-800 mb-2">
                         รายชื่อตัวจริง ({sport.mainNames.length})
                       </div>
                       {sport.mainNames.length === 0 ? (
-                        <p className="text-xs text-slate-400">ยังไม่มีตัวจริง</p>
+                        <p className="text-sm text-slate-400">ยังไม่มีตัวจริง</p>
                       ) : (
-                        <ol className="space-y-1 text-xs text-slate-700">
+                        <ol className="space-y-1.5 text-sm text-slate-700">
                           {sport.mainNames.map((playerName, idx) => {
                             const reg = registrationLookup.get(playerName.trim().toLowerCase());
                             return (
@@ -251,11 +251,11 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                                   {playerName}
                                 </span>
                                 {isTugOfWar && reg?.weight ? (
-                                  <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                                  <span className="text-xs sm:text-sm text-slate-500 tabular-nums shrink-0">
                                     {reg.weight} กก.
                                   </span>
                                 ) : reg?.gender ? (
-                                  <span className="text-[11px] text-slate-400 shrink-0">
+                                  <span className="text-xs sm:text-sm text-slate-400 shrink-0">
                                     {reg.gender === 'ชาย' ? 'ช' : 'ญ'}
                                   </span>
                                 ) : null}
@@ -267,13 +267,13 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                     </div>
 
                     <div>
-                      <div className="text-xs font-semibold text-amber-800 mb-2">
+                      <div className="text-sm font-semibold text-amber-800 mb-2">
                         รายชื่อสำรอง ({sport.subNames.length})
                       </div>
                       {sport.subNames.length === 0 ? (
-                        <p className="text-xs text-slate-400">ยังไม่มีสำรอง</p>
+                        <p className="text-sm text-slate-400">ยังไม่มีสำรอง</p>
                       ) : (
-                        <ol className="space-y-1 text-xs text-slate-700">
+                        <ol className="space-y-1.5 text-sm text-slate-700">
                           {sport.subNames.map((playerName, idx) => {
                             const reg = registrationLookup.get(playerName.trim().toLowerCase());
                             return (
@@ -286,11 +286,11 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                                   {playerName}
                                 </span>
                                 {isTugOfWar && reg?.weight ? (
-                                  <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                                  <span className="text-xs sm:text-sm text-slate-500 tabular-nums shrink-0">
                                     {reg.weight} กก.
                                   </span>
                                 ) : reg?.gender ? (
-                                  <span className="text-[11px] text-slate-400 shrink-0">
+                                  <span className="text-xs sm:text-sm text-slate-400 shrink-0">
                                     {reg.gender === 'ชาย' ? 'ช' : 'ญ'}
                                   </span>
                                 ) : null}
@@ -312,45 +312,45 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-slate-900">
               ใครยังไม่ได้ลงกีฬาใดเลย ({unregisteredRoster.length} คน)
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-sm text-slate-500 mt-0.5">
               รายชื่อจาก roster ที่ยังไม่มีรายการลงแข่งกีฬา
             </p>
           </div>
         </div>
 
         {unregisteredRoster.length === 0 ? (
-          <div className="p-8 text-center text-sm text-emerald-700 font-medium">
+          <div className="p-8 text-center text-base text-emerald-700 font-medium">
             ทุกคนในรายชื่อได้ลงทะเบียนกีฬาเรียบร้อยแล้ว
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                  <th className="py-3 px-4 w-14 text-center">ลำดับ</th>
-                  <th className="py-3 px-4">ชื่อ-สกุล</th>
-                  <th className="py-3 px-4">เพศ</th>
-                  <th className="py-3 px-4 text-right">ดำเนินการ</th>
+                <tr className="border-b border-slate-200 bg-slate-50 text-sm font-semibold text-slate-600">
+                  <th className="py-3.5 px-4 w-16 text-center">ลำดับ</th>
+                  <th className="py-3.5 px-4">ชื่อ-สกุล</th>
+                  <th className="py-3.5 px-4">เพศ</th>
+                  <th className="py-3.5 px-4 text-right">ดำเนินการ</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-slate-100 text-base">
                 {unregisteredRoster.map((person, index) => (
                   <tr key={person.name} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4 text-center text-slate-400 tabular-nums">
+                    <td className="py-3.5 px-4 text-center text-slate-400 tabular-nums">
                       {index + 1}
                     </td>
-                    <td className="py-3 px-4 font-medium text-slate-900">{person.name}</td>
-                    <td className="py-3 px-4 text-slate-600">{person.gender}</td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3.5 px-4 font-medium text-slate-900">{person.name}</td>
+                    <td className="py-3.5 px-4 text-slate-600">{person.gender}</td>
+                    <td className="py-3.5 px-4 text-right">
                       <button
                         type="button"
                         onClick={() => onSelectUnregistered(person.name)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-sm font-semibold transition-colors whitespace-nowrap"
                       >
-                        <UserPlus className="w-3.5 h-3.5" />
+                        <UserPlus className="w-4 h-4" />
                         ลงทะเบียนให้คนนี้
                       </button>
                     </td>
