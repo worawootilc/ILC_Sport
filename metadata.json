@@ -1,0 +1,6 @@
+{
+  "name": "ลงชื่อนักกีฬา 5 สำนัก รวมใจสานสัมพันธ์",
+  "description": "แบบฟอร์มลงชื่อนักกีฬา 5 สำนัก รวมใจสานสัมพันธ์ สร้างสรรค์องค์กร พร้อมสรุปผลทีมและสรุปรายคนแบบเรียลไทม์",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
