@@ -39,7 +39,8 @@ function formatAuthErrorMessage(err: unknown): string {
     return 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปแล้วลองใหม่';
   }
   if (code === 'auth/unauthorized-domain') {
-    return 'โดเมนนี้ยังไม่ได้รับอนุญาตใน Firebase Authentication (หากใช้งานบน GitHub Pages กรุณาเพิ่มโดเมนใน Authorized domains ของ Firebase Console)';
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    return `โดเมน ${host ? `"${host}" ` : ''}ยังไม่ได้รับอนุญาตใน Firebase Authentication — กรุณาเพิ่มโดเมนนี้ใน Firebase Console > Authentication > Settings > Authorized domains`;
   }
   return err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
 }
