@@ -36,7 +36,7 @@ jobs:
           fi
 
       - name: Build project
-        run: npm run build
+        run: npx vite build --base=/${{ github.event.repository.name || 'ILC_Sport' }}/
 
       - name: Disable Jekyll on GitHub Pages output
         run: touch dist/.nojekyll
