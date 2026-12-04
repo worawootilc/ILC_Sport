@@ -53,14 +53,15 @@ export function isUsingCustomGasUrl(): boolean {
 }
 
 function toStringArray(value: unknown): string[] {
+  const isRealName = (s: string) => s.length > 0 && s !== '-' && s !== '—' && s !== 'ไม่มี';
   if (Array.isArray(value)) {
-    return value.map((item) => String(item).trim()).filter(Boolean);
+    return value.map((item) => String(item).trim()).filter(isRealName);
   }
   if (typeof value === 'string') {
     return value
       .split(/[,、\n]+/)
       .map((s) => s.trim())
-      .filter(Boolean);
+      .filter(isRealName);
   }
   return [];
 }
@@ -219,7 +220,9 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
         roles,
         sports: Object.keys(roles),
         position: String(r.position ?? r['ตำแหน่งที่สนใจ'] ?? '').trim(),
-        substitute: String(r.substitute ?? r['ยินดีเป็นตัวสำรอง'] ?? 'ไม่ใช่').trim(),
+        substitute: String(
+          r.substitute ?? r['ยินดีเป็นตัวสำรองกีฬาอื่น'] ?? r['ยินดีเป็นตัวสำรอง'] ?? 'ไม่ใช่',
+        ).trim(),
         note: String(r.note ?? r['หมายเหตุ'] ?? '').trim(),
         updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : undefined,
       };
@@ -240,8 +243,10 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
             ? (p.sportValues as Record<string, unknown>)
             : null;
 
-        const mainSports = toStringArray(p.mainSports ?? p['ตัวจริง (กีฬา)']);
-        const subSports = toStringArray(p.subSports ?? p['สำรอง (กีฬา)']);
+        const rawMainList = p.mainSports ?? (typeof p['ตัวจริง (กีฬา)'] === 'string' || Array.isArray(p['ตัวจริง (กีฬา)']) ? p['ตัวจริง (กีฬา)'] : undefined);
+        const rawSubList = p.subSports ?? (typeof p['สำรอง (กีฬา)'] === 'string' || Array.isArray(p['สำรอง (กีฬา)']) ? p['สำรอง (กีฬา)'] : undefined);
+        const mainSports = toStringArray(rawMainList);
+        const subSports = toStringArray(rawSubList);
 
         for (const sport of sports) {
           const val = rawSportValues ? rawSportValues[sport.name] : p[sport.name];
@@ -285,12 +290,25 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
           weight: weightNum !== null && Number.isFinite(weightNum) && weightNum > 0 ? weightNum : null,
           sportValues,
           totalSports,
-          mainCount: toNumber(p.mainCount ?? p['✓ ตัวจริง'], mainSports.length),
-          subCount: toNumber(p.subCount ?? p['สำรอง'], subSports.length),
+          mainCount: toNumber(
+            p.mainCount ??
+              p['✓ ตัวจริง'] ??
+              (typeof p['ตัวจริง (กีฬา)'] === 'number' ? p['ตัวจริง (กีฬา)'] : undefined),
+            mainSports.length,
+          ),
+          subCount: toNumber(
+            p.subCount ??
+              p['สำรอง'] ??
+              (typeof p['สำรอง (กีฬา)'] === 'number' ? p['สำรอง (กีฬา)'] : undefined),
+            subSports.length,
+          ),
           mainSports,
           subSports,
           position: String(p.position ?? p['ตำแหน่งที่สนใจ'] ?? '').trim(),
-          substitute: String(p.substitute ?? p['ยินดีเป็นตัวสำรอง'] ?? '-').trim() || '-',
+          substitute:
+            String(
+              p.substitute ?? p['ยินดีเป็นตัวสำรองกีฬาอื่น'] ?? p['ยินดีเป็นตัวสำรอง'] ?? '-',
+            ).trim() || '-',
           note: String(p.note ?? p['หมายเหตุ'] ?? '').trim(),
         };
       })
@@ -336,15 +354,42 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
     });
   }
 
-  // Ensure registrations reflect personSummary if GAS returned sport marks in personSummary
+  // Ensure registrations & personSummary stay aligned (prefer explicit ตัวจริง/สำรอง from registrations)
   const regByName = new Map<string, RegistrationRecord>();
   for (const reg of registrations) {
     regByName.set(reg.name.trim().toLowerCase(), reg);
   }
   for (const person of personSummary) {
-    if (person.mainSports.length === 0 && person.subSports.length === 0) continue;
     const key = person.name.trim().toLowerCase();
     const existingReg = regByName.get(key);
+    if (existingReg && Object.keys(existingReg.roles).length > 0) {
+      const nextMain: string[] = [];
+      const nextSub: string[] = [];
+      const nextSportValues: Record<string, string> = {};
+      for (const sport of sports) {
+        const role = existingReg.roles[sport.name];
+        if (role === 'สำรอง') {
+          nextSportValues[sport.name] = 'สำรอง';
+          nextSub.push(sport.name);
+        } else if (role === 'ตัวจริง') {
+          nextSportValues[sport.name] = '✓';
+          nextMain.push(sport.name);
+        } else {
+          nextSportValues[sport.name] = '';
+        }
+      }
+      person.sportValues = nextSportValues;
+      person.mainSports = nextMain;
+      person.subSports = nextSub;
+      person.mainCount = nextMain.length;
+      person.subCount = nextSub.length;
+      person.totalSports = nextMain.length + nextSub.length;
+      if (!person.position && existingReg.position) person.position = existingReg.position;
+      if (!person.note && existingReg.note) person.note = existingReg.note;
+      continue;
+    }
+
+    if (person.mainSports.length === 0 && person.subSports.length === 0) continue;
     const derivedRoles: Record<string, ActiveRole> = {};
     for (const s of person.mainSports) derivedRoles[s] = 'ตัวจริง';
     for (const s of person.subSports) derivedRoles[s] = 'สำรอง';
@@ -361,7 +406,7 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
       };
       registrations.push(synthesized);
       regByName.set(key, synthesized);
-    } else if (Object.keys(existingReg.roles).length === 0) {
+    } else {
       existingReg.roles = derivedRoles;
       existingReg.sports = Object.keys(derivedRoles);
     }
@@ -385,26 +430,48 @@ export function normalizeApiResponse(raw: unknown): SportsApiResponse {
       .map((s) => {
         const name = String(s.name ?? s['กีฬา'] ?? '').trim();
         const catalog = sports.find((sp) => sp.name === name);
+        const mainRegs = registrations.filter((r) => r.roles[name] === 'ตัวจริง');
         const mainNames = toStringArray(s.mainNames ?? s.mainPlayers ?? s['รายชื่อตัวจริง']);
         const subNames = toStringArray(s.subNames ?? s.subPlayers ?? s['รายชื่อสำรอง']);
-        const mainCount = toNumber(s.mainCount ?? s.mainCurrent ?? s['ตัวจริง'], mainNames.length);
-        const subCount = toNumber(s.subCount ?? s.subCurrent ?? s['สำรอง'], subNames.length);
+        const mainCount = toNumber(
+          s.mainCount ?? s.mainCurrent ?? s['ตัวจริง (คน)'] ?? s['ตัวจริง'],
+          mainNames.length,
+        );
+        const subCount = toNumber(
+          s.subCount ?? s.subCurrent ?? s['สำรอง (คน)'] ?? s['สำรอง'],
+          subNames.length,
+        );
         const main = toNumber(s.main ?? s['ต้องการตัวจริง'], catalog?.main ?? 0);
         const sub = toNumber(s.sub ?? s['ต้องการสำรอง'], catalog?.sub ?? 0);
         const statusText = String(s['สถานะ'] ?? s.status ?? (mainCount >= main && main > 0 ? 'ครบ' : 'ขาด'));
+        const computedMainMale = mainRegs.filter((r) => r.gender === 'ชาย').length;
+        const computedMainFemale = mainRegs.filter((r) => r.gender === 'หญิง').length;
+        const computedWeight =
+          Math.round(mainRegs.reduce((sum, r) => sum + (r.weight ?? 0), 0) * 10) / 10;
+        const rawWeight =
+          s.mainTotalWeight ??
+          s['น้ำหนักรวมตัวจริง (กก.)'] ??
+          s['น้ำหนักรวมตัวจริง'] ??
+          s['น้ำหนักรวม'];
+
         return {
           name,
           main,
           sub,
-          rule: typeof s.rule === 'string' ? s.rule : catalog?.rule,
+          rule:
+            typeof s.rule === 'string'
+              ? s.rule
+              : typeof s['เกณฑ์'] === 'string'
+                ? s['เกณฑ์']
+                : catalog?.rule,
           host: typeof s.host === 'string' ? s.host : catalog?.host,
           mainCount,
           subCount,
-          mainMale: toNumber(s.mainMale ?? s['ชาย'], 0),
-          mainFemale: toNumber(s.mainFemale ?? s['หญิง'], 0),
+          mainMale: toNumber(s.mainMale ?? s['ตัวจริง ชาย'] ?? s['ชาย'], computedMainMale),
+          mainFemale: toNumber(s.mainFemale ?? s['ตัวจริง หญิง'] ?? s['หญิง'], computedMainFemale),
           totalMale: s.totalMale !== undefined ? toNumber(s.totalMale, 0) : undefined,
           totalFemale: s.totalFemale !== undefined ? toNumber(s.totalFemale, 0) : undefined,
-          mainTotalWeight: toNumber(s.mainTotalWeight ?? s['น้ำหนักรวมตัวจริง'] ?? s['น้ำหนักรวม'], 0),
+          mainTotalWeight: toNumber(rawWeight, computedWeight),
           สถานะ: statusText,
           status: statusText,
           mainNames,
