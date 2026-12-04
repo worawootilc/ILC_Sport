@@ -37,6 +37,7 @@ interface RegistrationFormProps {
   onClearPreselected: () => void;
   onDataUpdated: (response: SportsApiResponse) => void;
   onNavigateToSummary: () => void;
+  canViewSummary?: boolean;
 }
 
 export const RegistrationForm: React.FC<RegistrationFormProps> = ({
@@ -49,6 +50,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
   onClearPreselected,
   onDataUpdated,
   onNavigateToSummary,
+  canViewSummary = false,
 }) => {
   const [selectedName, setSelectedName] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -803,14 +805,16 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
               <CheckCircle2 className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
               <span>{successMsg}</span>
             </div>
-            <button
-              type="button"
-              onClick={onNavigateToSummary}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-emerald-200 text-sm font-semibold text-emerald-800 hover:bg-emerald-100/50 transition-colors whitespace-nowrap shrink-0"
-            >
-              ดูหน้าสรุปผล
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            {canViewSummary && (
+              <button
+                type="button"
+                onClick={onNavigateToSummary}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-emerald-200 text-sm font-semibold text-emerald-800 hover:bg-emerald-100/50 transition-colors whitespace-nowrap shrink-0"
+              >
+                ดูหน้าสรุปผล
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
         )}
 

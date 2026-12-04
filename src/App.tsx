@@ -1,8 +1,16 @@
 import {useCallback, useEffect, useState} from 'react';
-import {AlertTriangle, RefreshCw, X} from 'lucide-react';
+import {AlertTriangle, Lock, RefreshCw, ShieldCheck, X} from 'lucide-react';
+import {onAuthStateChanged, type User} from 'firebase/auth';
+import {AdminAuthModal} from './components/AdminAuthModal';
 import {PersonSummaryView} from './components/PersonSummaryView';
 import {RegistrationForm} from './components/RegistrationForm';
 import {SummaryView} from './components/SummaryView';
+import {
+  auth,
+  checkIsUserAdmin,
+  signInAdminWithGoogle,
+  signOutAdmin,
+} from './firebase';
 import {
   deleteRegistration,
   fetchSportsData,
@@ -21,6 +29,21 @@ import type {
 
 type ActiveTab = 'register' | 'summary' | 'personSummary';
 
+function formatAuthErrorMessage(err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as {code?: unknown}).code) : '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'ยกเลิกการเข้าสู่ระบบก่อนเสร็จสิ้น';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปแล้วลองใหม่';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'โดเมนนี้ยังไม่ได้รับอนุญาตใน Firebase Authentication (หากใช้งานบน GitHub Pages กรุณาเพิ่มโดเมนใน Authorized domains ของ Firebase Console)';
+  }
+  return err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('register');
   const [roster, setRoster] = useState<RosterPerson[]>([]);
@@ -32,10 +55,90 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [preselectedName, setPreselectedName] = useState<string | null>(null);
 
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isPrimaryAdmin, setIsPrimaryAdmin] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+
   const [showEndpointModal, setShowEndpointModal] = useState(false);
   const [endpointInput, setEndpointInput] = useState('');
   const [endpointError, setEndpointError] = useState<string | null>(null);
   const [customActive, setCustomActive] = useState(() => isUsingCustomGasUrl());
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!active) return;
+      setAuthUser(user);
+      setAuthError(null);
+      if (!user) {
+        setIsAdmin(false);
+        setIsPrimaryAdmin(false);
+        setActiveTab('register');
+        return;
+      }
+      setAuthLoading(true);
+      try {
+        const status = await checkIsUserAdmin(user);
+        if (!active) return;
+        setIsAdmin(status.isAdmin);
+        setIsPrimaryAdmin(status.isPrimaryAdmin);
+        if (!status.isAdmin) {
+          setActiveTab('register');
+        }
+      } catch {
+        if (!active) return;
+        setIsAdmin(false);
+        setIsPrimaryAdmin(false);
+        setActiveTab('register');
+        setAuthError('ไม่สามารถตรวจสอบสิทธิ์ Admin ได้ กรุณาลองใหม่อีกครั้ง');
+      } finally {
+        if (active) {
+          setAuthLoading(false);
+        }
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleAdminSignIn = useCallback(async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const signedInUser = await signInAdminWithGoogle();
+      const status = await checkIsUserAdmin(signedInUser);
+      setIsAdmin(status.isAdmin);
+      setIsPrimaryAdmin(status.isPrimaryAdmin);
+      if (status.isAdmin) {
+        setShowAdminModal(false);
+      }
+    } catch (err) {
+      setAuthError(formatAuthErrorMessage(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const handleAdminSignOut = useCallback(async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signOutAdmin();
+      setIsAdmin(false);
+      setIsPrimaryAdmin(false);
+      setActiveTab('register');
+      setShowAdminModal(false);
+    } catch (err) {
+      setAuthError(formatAuthErrorMessage(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
 
   const applyApiData = useCallback((data: SportsApiResponse) => {
     if (data.roster.length > 0) {
@@ -83,6 +186,7 @@ export default function App() {
   );
 
   const handleOpenEndpointModal = () => {
+    if (!isAdmin) return;
     const active = getActiveEndpointUrl();
     setEndpointInput(active === '/api/sports' ? '' : active);
     setEndpointError(null);
@@ -90,6 +194,7 @@ export default function App() {
   };
 
   const handleSaveEndpoint = () => {
+    if (!isAdmin) return;
     let trimmed = endpointInput.trim();
     if (trimmed) {
       // Auto-clean accidentally pasted duplicate URLs (e.g. .../exechttps://.../exec)
@@ -111,7 +216,9 @@ export default function App() {
         return;
       }
       if (!/^https?:\/\//i.test(trimmed)) {
-        setEndpointError('กรุณาวาง URL ที่ขึ้นต้นด้วย https:// (เช่น https://script.google.com/macros/s/.../exec)');
+        setEndpointError(
+          'กรุณาวาง URL ที่ขึ้นต้นด้วย https:// (เช่น https://script.google.com/macros/s/.../exec)',
+        );
         return;
       }
     }
@@ -121,6 +228,16 @@ export default function App() {
     setShowEndpointModal(false);
     void loadAll();
   };
+
+  const visibleTabs: Array<{id: ActiveTab; label: string}> = isAdmin
+    ? [
+        {id: 'register', label: 'ลงทะเบียน'},
+        {id: 'summary', label: 'สรุปผล'},
+        {id: 'personSummary', label: 'สรุปรายคน'},
+      ]
+    : [{id: 'register', label: 'ลงทะเบียน'}];
+
+  const currentTab: ActiveTab = isAdmin ? activeTab : 'register';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100/70 text-slate-900">
@@ -136,19 +253,13 @@ export default function App() {
           </button>
 
           <nav aria-label="เมนูหลัก" className="flex items-center gap-5 sm:gap-7 overflow-x-auto">
-            {(
-              [
-                {id: 'register', label: 'ลงทะเบียน'},
-                {id: 'summary', label: 'สรุปผล'},
-                {id: 'personSummary', label: 'สรุปรายคน'},
-              ] as const
-            ).map((tab) => (
+            {visibleTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={`h-16 inline-flex items-center text-sm sm:text-base font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                  activeTab === tab.id
+                  currentTab === tab.id
                     ? 'border-indigo-600 text-indigo-700'
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
@@ -158,7 +269,33 @@ export default function App() {
             ))}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthError(null);
+                setShowAdminModal(true);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                isAdmin
+                  ? 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
+                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {isAdmin ? (
+                <>
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Admin</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-4 h-4" />
+                  <span className="hidden sm:inline">สำหรับ Admin</span>
+                  <span className="sm:hidden">Admin</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => void loadAll()}
@@ -193,7 +330,7 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'register' && (
+        {currentTab === 'register' && (
           <RegistrationForm
             roster={roster}
             sports={sports}
@@ -203,14 +340,16 @@ export default function App() {
             preselectedName={preselectedName}
             onClearPreselected={() => setPreselectedName(null)}
             onDataUpdated={applyApiData}
+            canViewSummary={isAdmin}
             onNavigateToSummary={() => {
+              if (!isAdmin) return;
               setActiveTab('summary');
               window.scrollTo({top: 0, behavior: 'smooth'});
             }}
           />
         )}
 
-        {activeTab === 'summary' && (
+        {currentTab === 'summary' && isAdmin && (
           <SummaryView
             roster={roster}
             sportSummary={sportSummary}
@@ -221,7 +360,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'personSummary' && (
+        {currentTab === 'personSummary' && isAdmin && (
           <PersonSummaryView
             personSummary={personSummary}
             sports={sports}
@@ -235,23 +374,55 @@ export default function App() {
 
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-sm text-slate-500">
-          <span>
-            แหล่งข้อมูล:{' '}
-            <span className="font-medium text-slate-700">
-              {customActive ? 'Google Sheet Apps Script (SHEET_API_URL)' : 'เซิร์ฟเวอร์ในระบบ (/api/sports)'}
-            </span>
-          </span>
-          <button
-            type="button"
-            onClick={handleOpenEndpointModal}
-            className="text-slate-600 hover:text-slate-900 underline underline-offset-2"
-          >
-            ตั้งค่าเชื่อมต่อ Google Sheet (SHEET_API_URL)
-          </button>
+          {isAdmin ? (
+            <>
+              <span>
+                แหล่งข้อมูล:{' '}
+                <span className="font-medium text-slate-700">
+                  {customActive
+                    ? 'Google Sheet Apps Script (SHEET_API_URL)'
+                    : 'เซิร์ฟเวอร์ในระบบ (/api/sports)'}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={handleOpenEndpointModal}
+                className="text-slate-600 hover:text-slate-900 underline underline-offset-2"
+              >
+                ตั้งค่าเชื่อมต่อ Google Sheet (SHEET_API_URL)
+              </button>
+            </>
+          ) : (
+            <>
+              <span>ระบบลงทะเบียนนักกีฬา กีฬาสี 5 สำนัก</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthError(null);
+                  setShowAdminModal(true);
+                }}
+                className="text-slate-600 hover:text-slate-900 underline underline-offset-2"
+              >
+                เข้าสู่ระบบ Admin เพื่อดูสรุปผล
+              </button>
+            </>
+          )}
         </div>
       </footer>
 
-      {showEndpointModal && (
+      <AdminAuthModal
+        open={showAdminModal}
+        user={authUser}
+        isAdmin={isAdmin}
+        isPrimaryAdmin={isPrimaryAdmin}
+        authLoading={authLoading}
+        authError={authError}
+        onClose={() => setShowAdminModal(false)}
+        onSignIn={handleAdminSignIn}
+        onSignOut={handleAdminSignOut}
+      />
+
+      {showEndpointModal && isAdmin && (
         <div
           role="dialog"
           aria-modal="true"
@@ -273,8 +444,8 @@ export default function App() {
               </button>
             </div>
             <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-              วาง URL ของ <strong>Google Apps Script Web App</strong> (ไม่ใช่ลิงก์หน้า docs.google.com/spreadsheets)
-              หรือเว้นว่างไว้เพื่อใช้ฐานข้อมูลในเซิร์ฟเวอร์
+              วาง URL ของ <strong>Google Apps Script Web App</strong> (ไม่ใช่ลิงก์หน้า
+              docs.google.com/spreadsheets) หรือเว้นว่างไว้เพื่อใช้ฐานข้อมูลในเซิร์ฟเวอร์
             </p>
             <input
               type="text"

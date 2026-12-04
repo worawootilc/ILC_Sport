@@ -1,0 +1,205 @@
+import {initializeApp} from 'firebase/app';
+import {
+  GoogleAuthProvider,
+  getAuth,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
+import firebaseConfig from '../firebase-applet-config.json';
+
+const app = initializeApp(firebaseConfig);
+
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export const PRIMARY_ADMIN_EMAIL = 'worawoot@g.swu.ac.th';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+void testConnection();
+
+export function emailToAdminId(email: string): string {
+  return email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
+}
+
+export interface AdminUserRecord {
+  id: string;
+  email: string;
+  role: 'admin';
+  addedByUid: string;
+}
+
+export async function signInAdminWithGoogle(): Promise<User> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({prompt: 'select_account'});
+  const credential = await signInWithPopup(auth, provider);
+  return credential.user;
+}
+
+export async function signOutAdmin(): Promise<void> {
+  await signOut(auth);
+}
+
+export async function checkIsUserAdmin(
+  user: User | null,
+): Promise<{isAdmin: boolean; isPrimaryAdmin: boolean}> {
+  if (!user || !user.email || !user.emailVerified) {
+    return {isAdmin: false, isPrimaryAdmin: false};
+  }
+  const normalizedEmail = user.email.trim().toLowerCase();
+  if (normalizedEmail === PRIMARY_ADMIN_EMAIL) {
+    return {isAdmin: true, isPrimaryAdmin: true};
+  }
+
+  const adminId = emailToAdminId(normalizedEmail);
+  const path = `admins/${adminId}`;
+  try {
+    const snap = await getDoc(doc(db, 'admins', adminId));
+    const isAdmin = snap.exists() && snap.data()?.role === 'admin';
+    return {isAdmin, isPrimaryAdmin: false};
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function listAdditionalAdmins(): Promise<AdminUserRecord[]> {
+  const path = 'admins';
+  try {
+    const snapshot = await getDocs(collection(db, 'admins'));
+    return snapshot.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          email: typeof data.email === 'string' ? data.email : '',
+          role: 'admin' as const,
+          addedByUid: typeof data.addedByUid === 'string' ? data.addedByUid : '',
+        };
+      })
+      .filter((item) => item.email.length > 0);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function addAdminEmail(emailInput: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ');
+  }
+  const normalizedEmail = emailInput.trim().toLowerCase();
+  if (
+    normalizedEmail.length < 3 ||
+    normalizedEmail.length > 254 ||
+    !EMAIL_PATTERN.test(normalizedEmail)
+  ) {
+    throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
+  }
+  if (normalizedEmail === PRIMARY_ADMIN_EMAIL) {
+    throw new Error('อีเมลนี้เป็น Admin หลักของระบบอยู่แล้ว');
+  }
+
+  const adminId = emailToAdminId(normalizedEmail);
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(adminId)) {
+    throw new Error('รหัสอีเมลไม่รองรับ กรุณาตรวจสอบอีเมลอีกครั้ง');
+  }
+
+  const path = `admins/${adminId}`;
+  try {
+    await setDoc(doc(db, 'admins', adminId), {
+      email: normalizedEmail,
+      role: 'admin',
+      addedByUid: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function removeAdminEmail(adminId: string): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(adminId)) {
+    throw new Error('ไม่พบรหัสผู้ดูแลระบบที่ต้องการลบ');
+  }
+  const path = `admins/${adminId}`;
+  try {
+    await deleteDoc(doc(db, 'admins', adminId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

@@ -1,4 +1,5 @@
 import {OFFICIAL_SPORTS} from '../constants/sportsCatalog';
+import {auth} from '../firebase';
 import type {
   ActiveRole,
   AddNamePayload,
@@ -486,8 +487,15 @@ export async function deleteRegistration(name: string): Promise<SportsApiRespons
   if (!endpoint.startsWith('/api/')) {
     throw new Error('การลบรายชื่อรองรับเฉพาะโหมดเซิร์ฟเวอร์ในระบบ');
   }
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) {
+    throw new Error('กรุณาเข้าสู่ระบบ Admin ก่อนลบข้อมูล');
+  }
   const res = await fetch(`/api/sports/${encodeURIComponent(name)}`, {
     method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
   });
   const data = (await res.json()) as Record<string, unknown>;
   if (!res.ok || data.ok === false || data.success === false) {

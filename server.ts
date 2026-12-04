@@ -1,4 +1,5 @@
-import express from 'express';
+import express, {type Request} from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -17,6 +18,152 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'sports-db.json');
+const PRIMARY_ADMIN_EMAIL = 'worawoot@g.swu.ac.th';
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+interface FirebaseClientConfig {
+  projectId: string;
+  firestoreDatabaseId: string;
+}
+
+function loadFirebaseConfig(): FirebaseClientConfig | null {
+  try {
+    const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<FirebaseClientConfig>;
+    if (parsed.projectId && parsed.firestoreDatabaseId) {
+      return {
+        projectId: parsed.projectId,
+        firestoreDatabaseId: parsed.firestoreDatabaseId,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+let cachedCerts: {certs: Record<string, string>; expiresAt: number} | null = null;
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  if (cachedCerts && Date.now() < cachedCerts.expiresAt) {
+    return cachedCerts.certs;
+  }
+  const res = await fetch(FIREBASE_CERTS_URL);
+  if (!res.ok) {
+    throw new Error('ไม่สามารถตรวจสอบใบรับรองความปลอดภัยได้');
+  }
+  const cacheControl = res.headers.get('cache-control') || '';
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+  const maxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+  const certs = (await res.json()) as Record<string, string>;
+  cachedCerts = {certs, expiresAt: Date.now() + maxAgeSec * 1000};
+  return certs;
+}
+
+async function verifyAdminRequest(
+  req: Request,
+): Promise<{ok: true; email: string} | {ok: false; status: number; message: string}> {
+  const fbConfig = loadFirebaseConfig();
+  if (!fbConfig) {
+    return {ok: false, status: 503, message: 'ยังไม่ได้ตั้งค่าระบบยืนยันตัวตน Firebase'};
+  }
+  const authHeader = req.headers.authorization || '';
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+  if (!match) {
+    return {ok: false, status: 401, message: 'ต้องเข้าสู่ระบบ Admin ก่อนดำเนินการ'};
+  }
+  const token = match[1].trim();
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    return {ok: false, status: 401, message: 'โทเคนยืนยันตัวตนไม่ถูกต้อง'};
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  let header: {alg?: string; kid?: string};
+  let payload: Record<string, unknown>;
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as {
+      alg?: string;
+      kid?: string;
+    };
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Record<
+      string,
+      unknown
+    >;
+  } catch {
+    return {ok: false, status: 401, message: 'รูปแบบโทเคนไม่ถูกต้อง'};
+  }
+
+  if (header.alg !== 'RS256' || !header.kid) {
+    return {ok: false, status: 401, message: 'อัลกอริทึมโทเคนไม่ถูกต้อง'};
+  }
+
+  let certs: Record<string, string>;
+  try {
+    certs = await getFirebasePublicCerts();
+  } catch {
+    return {ok: false, status: 503, message: 'ไม่สามารถตรวจสอบโทเคนได้ในขณะนี้'};
+  }
+  const pem = certs[header.kid];
+  if (!pem) {
+    return {ok: false, status: 401, message: 'โทเคนหมดอายุหรือไม่ถูกต้อง'};
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const signatureValid = verifier.verify(pem, Buffer.from(sigB64, 'base64url'));
+  if (!signatureValid) {
+    return {ok: false, status: 401, message: 'ลายเซ็นโทเคนไม่ถูกต้อง'};
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const exp = typeof payload.exp === 'number' ? payload.exp : 0;
+  const iat = typeof payload.iat === 'number' ? payload.iat : 0;
+  if (exp <= nowSec || iat > nowSec + 300) {
+    return {ok: false, status: 401, message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'};
+  }
+  if (
+    payload.aud !== fbConfig.projectId ||
+    payload.iss !== `https://securetoken.google.com/${fbConfig.projectId}` ||
+    typeof payload.sub !== 'string' ||
+    !payload.sub
+  ) {
+    return {ok: false, status: 401, message: 'โทเคนไม่ตรงกับโปรเจกต์'};
+  }
+
+  const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  const emailVerified = payload.email_verified === true;
+  if (!email || !emailVerified) {
+    return {ok: false, status: 403, message: 'บัญชีนี้ยังไม่ได้ยืนยันอีเมล'};
+  }
+
+  if (email === PRIMARY_ADMIN_EMAIL) {
+    return {ok: true, email};
+  }
+
+  const adminId = email.replace(/[^a-z0-9]/g, '_');
+  const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    fbConfig.projectId,
+  )}/databases/${encodeURIComponent(fbConfig.firestoreDatabaseId)}/documents/admins/${encodeURIComponent(
+    adminId,
+  )}`;
+  try {
+    const docRes = await fetch(firestoreUrl, {
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    if (!docRes.ok) {
+      return {ok: false, status: 403, message: 'ไม่มีสิทธิ์ Admin สำหรับดำเนินการนี้'};
+    }
+    const docJson = (await docRes.json()) as {fields?: {role?: {stringValue?: string}}};
+    if (docJson.fields?.role?.stringValue !== 'admin') {
+      return {ok: false, status: 403, message: 'ไม่มีสิทธิ์ Admin สำหรับดำเนินการนี้'};
+    }
+    return {ok: true, email};
+  } catch {
+    return {ok: false, status: 403, message: 'ไม่สามารถตรวจสอบสิทธิ์ Admin ได้'};
+  }
+}
 
 interface DatabaseShape {
   sports: SportConfig[];
@@ -552,7 +699,12 @@ async function startServer() {
     });
   });
 
-  app.delete('/api/sports/:name', (req, res) => {
+  app.delete('/api/sports/:name', async (req, res) => {
+    const authResult = await verifyAdminRequest(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ok: false, success: false, message: authResult.message});
+      return;
+    }
     const targetName = decodeURIComponent(req.params.name || '').trim().toLowerCase();
     const db = ensureDatabase();
     const before = db.registrations.length;

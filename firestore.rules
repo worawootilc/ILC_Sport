@@ -1,0 +1,81 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function emailToAdminId(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isPrimaryAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'worawoot@g.swu.ac.th';
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email', 'role', 'addedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'role', 'addedByUid', 'createdAt', 'updatedAt'])
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.role is string
+        && data.role == 'admin'
+        && data.addedByUid is string
+        && data.addedByUid.size() >= 1
+        && data.addedByUid.size() <= 128
+        && data.addedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.addedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn()
+        && request.auth.token.email_verified == true
+        && isValidId(adminId)
+        && (isPrimaryAdmin() || emailToAdminId(request.auth.token.email) == adminId);
+
+      allow list: if isPrimaryAdmin();
+
+      allow create: if isPrimaryAdmin()
+        && isValidId(adminId)
+        && isValidAdmin(incoming())
+        && emailToAdminId(incoming().email) == adminId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isPrimaryAdmin()
+        && isValidId(adminId)
+        && isValidAdmin(incoming())
+        && emailToAdminId(incoming().email) == adminId
+        && incoming().createdAt == existing().createdAt
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'updatedAt']);
+
+      allow delete: if isPrimaryAdmin() && isValidId(adminId);
+    }
+  }
+}
