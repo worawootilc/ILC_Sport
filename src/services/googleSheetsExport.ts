@@ -4,8 +4,8 @@ import type {SummarySheetDatasets} from '../utils/exportSummary';
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 
 export const GOOGLE_SHEET_TAB_NAMES = [
+  'ตารางจัดตัวรายกีฬา',
   'สรุปตามชนิดกีฬา',
-  'รายชื่อนักกีฬาแยกกีฬา',
   'สรุปรายคน',
   'ยังไม่ลงทะเบียน',
 ] as const;
@@ -118,15 +118,243 @@ function buildStyleRequests(
   sheetIdsByTitle: Map<string, number>,
   datasets: SummarySheetDatasets,
 ): Array<Record<string, unknown>> {
-  const tabs: Array<{title: string; rows: Array<Array<string | number>>}> = [
-    {title: GOOGLE_SHEET_TAB_NAMES[0], rows: datasets.overviewRows},
-    {title: GOOGLE_SHEET_TAB_NAMES[1], rows: datasets.bySportRows},
+  const requests: Array<Record<string, unknown>> = [];
+
+  // Sheet 1: ตารางจัดตัวรายกีฬา (block-bordered layout matching user screenshot)
+  const lineupSheetId = sheetIdsByTitle.get(GOOGLE_SHEET_TAB_NAMES[0]);
+  if (lineupSheetId !== undefined) {
+    const blackThin = {style: 'SOLID', color: {red: 0, green: 0, blue: 0}};
+    const blackThick = {style: 'SOLID_MEDIUM', color: {red: 0, green: 0, blue: 0}};
+    const clearBorder = {style: 'NONE'};
+
+    // Clear previous borders/formatting so repeated updates stay clean
+    requests.push({
+      updateBorders: {
+        range: {
+          sheetId: lineupSheetId,
+          startRowIndex: 0,
+          endRowIndex: Math.max(50, datasets.lineupRows.length + 20),
+          startColumnIndex: 0,
+          endColumnIndex: 4,
+        },
+        top: clearBorder,
+        bottom: clearBorder,
+        left: clearBorder,
+        right: clearBorder,
+        innerHorizontal: clearBorder,
+        innerVertical: clearBorder,
+      },
+    });
+    requests.push({
+      repeatCell: {
+        range: {
+          sheetId: lineupSheetId,
+          startRowIndex: 0,
+          endRowIndex: Math.max(50, datasets.lineupRows.length + 20),
+          startColumnIndex: 0,
+          endColumnIndex: 4,
+        },
+        cell: {
+          userEnteredFormat: {
+            backgroundColor: {red: 1, green: 1, blue: 1},
+            textFormat: {
+              foregroundColor: {red: 0.06, green: 0.09, blue: 0.16},
+              bold: false,
+              fontSize: 11,
+            },
+            verticalAlignment: 'MIDDLE',
+          },
+        },
+        fields: 'userEnteredFormat(backgroundColor,textFormat,verticalAlignment)',
+      },
+    });
+
+    for (const block of datasets.lineupBlocks) {
+      // Sport title cell in column B (index 1)
+      requests.push({
+        updateBorders: {
+          range: {
+            sheetId: lineupSheetId,
+            startRowIndex: block.titleRowIndex,
+            endRowIndex: block.titleRowIndex + 1,
+            startColumnIndex: 1,
+            endColumnIndex: 2,
+          },
+          top: blackThick,
+          bottom: blackThick,
+          left: blackThick,
+          right: blackThick,
+        },
+      });
+      requests.push({
+        repeatCell: {
+          range: {
+            sheetId: lineupSheetId,
+            startRowIndex: block.titleRowIndex,
+            endRowIndex: block.titleRowIndex + 1,
+            startColumnIndex: 1,
+            endColumnIndex: 2,
+          },
+          cell: {
+            userEnteredFormat: {
+              textFormat: {
+                bold: true,
+                fontSize: 12,
+                foregroundColor: {red: 0, green: 0, blue: 0},
+              },
+              horizontalAlignment: 'LEFT',
+              verticalAlignment: 'MIDDLE',
+            },
+          },
+          fields: 'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment)',
+        },
+      });
+
+      // Main athlete table rows (cols A..C)
+      if (block.bodyEndRowIndex > block.bodyStartRowIndex) {
+        requests.push({
+          updateBorders: {
+            range: {
+              sheetId: lineupSheetId,
+              startRowIndex: block.bodyStartRowIndex,
+              endRowIndex: block.bodyEndRowIndex,
+              startColumnIndex: 0,
+              endColumnIndex: 3,
+            },
+            top: blackThick,
+            bottom: blackThick,
+            left: blackThick,
+            right: blackThick,
+            innerHorizontal: blackThin,
+            innerVertical: blackThin,
+          },
+        });
+        requests.push({
+          repeatCell: {
+            range: {
+              sheetId: lineupSheetId,
+              startRowIndex: block.bodyStartRowIndex,
+              endRowIndex: block.bodyEndRowIndex,
+              startColumnIndex: 0,
+              endColumnIndex: 1,
+            },
+            cell: {
+              userEnteredFormat: {
+                horizontalAlignment: 'CENTER',
+                verticalAlignment: 'MIDDLE',
+              },
+            },
+            fields: 'userEnteredFormat(horizontalAlignment,verticalAlignment)',
+          },
+        });
+        requests.push({
+          repeatCell: {
+            range: {
+              sheetId: lineupSheetId,
+              startRowIndex: block.bodyStartRowIndex,
+              endRowIndex: block.bodyEndRowIndex,
+              startColumnIndex: 1,
+              endColumnIndex: 3,
+            },
+            cell: {
+              userEnteredFormat: {
+                horizontalAlignment: 'LEFT',
+                verticalAlignment: 'MIDDLE',
+              },
+            },
+            fields: 'userEnteredFormat(horizontalAlignment,verticalAlignment)',
+          },
+        });
+      }
+
+      // Reserve rows (if any)
+      if (
+        block.subTitleRowIndex !== undefined &&
+        block.subStartRowIndex !== undefined &&
+        block.subEndRowIndex !== undefined &&
+        block.subEndRowIndex > block.subStartRowIndex
+      ) {
+        requests.push({
+          repeatCell: {
+            range: {
+              sheetId: lineupSheetId,
+              startRowIndex: block.subTitleRowIndex,
+              endRowIndex: block.subTitleRowIndex + 1,
+              startColumnIndex: 1,
+              endColumnIndex: 2,
+            },
+            cell: {
+              userEnteredFormat: {
+                textFormat: {
+                  bold: true,
+                  fontSize: 10,
+                  foregroundColor: {red: 0.45, green: 0.25, blue: 0.05},
+                },
+                horizontalAlignment: 'LEFT',
+                verticalAlignment: 'MIDDLE',
+              },
+            },
+            fields: 'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment)',
+          },
+        });
+        requests.push({
+          updateBorders: {
+            range: {
+              sheetId: lineupSheetId,
+              startRowIndex: block.subStartRowIndex,
+              endRowIndex: block.subEndRowIndex,
+              startColumnIndex: 0,
+              endColumnIndex: 3,
+            },
+            top: blackThin,
+            bottom: blackThin,
+            left: blackThin,
+            right: blackThin,
+            innerHorizontal: blackThin,
+            innerVertical: blackThin,
+          },
+        });
+        requests.push({
+          repeatCell: {
+            range: {
+              sheetId: lineupSheetId,
+              startRowIndex: block.subStartRowIndex,
+              endRowIndex: block.subEndRowIndex,
+              startColumnIndex: 0,
+              endColumnIndex: 1,
+            },
+            cell: {
+              userEnteredFormat: {
+                horizontalAlignment: 'CENTER',
+                verticalAlignment: 'MIDDLE',
+              },
+            },
+            fields: 'userEnteredFormat(horizontalAlignment,verticalAlignment)',
+          },
+        });
+      }
+    }
+
+    requests.push({
+      autoResizeDimensions: {
+        dimensions: {
+          sheetId: lineupSheetId,
+          dimension: 'COLUMNS',
+          startIndex: 0,
+          endIndex: 3,
+        },
+      },
+    });
+  }
+
+  // Sheets 2, 3, 4: Standard tabular sheets with frozen header row
+  const tableTabs: Array<{title: string; rows: Array<Array<string | number>>}> = [
+    {title: GOOGLE_SHEET_TAB_NAMES[1], rows: datasets.overviewRows},
     {title: GOOGLE_SHEET_TAB_NAMES[2], rows: datasets.personRows},
     {title: GOOGLE_SHEET_TAB_NAMES[3], rows: datasets.unregisteredRows},
   ];
 
-  const requests: Array<Record<string, unknown>> = [];
-  for (const tab of tabs) {
+  for (const tab of tableTabs) {
     const sheetId = sheetIdsByTitle.get(tab.title);
     if (sheetId === undefined) continue;
     const colCount = Math.max(1, tab.rows[0]?.length ?? 1);
@@ -180,6 +408,7 @@ function buildStyleRequests(
       },
     });
   }
+
   return requests;
 }
 
@@ -198,11 +427,15 @@ export async function exportSummaryToGoogleSheet(params: {
   datasets: SummarySheetDatasets;
 }): Promise<ExportGoogleSheetResult> {
   const {accessToken, mode, datasets} = params;
-  const tabEntries: Array<{title: string; rows: Array<Array<string | number>>}> = [
-    {title: GOOGLE_SHEET_TAB_NAMES[0], rows: datasets.overviewRows},
-    {title: GOOGLE_SHEET_TAB_NAMES[1], rows: datasets.bySportRows},
-    {title: GOOGLE_SHEET_TAB_NAMES[2], rows: datasets.personRows},
-    {title: GOOGLE_SHEET_TAB_NAMES[3], rows: datasets.unregisteredRows},
+  const tabEntries: Array<{
+    title: string;
+    rows: Array<Array<string | number>>;
+    freezeHeader: boolean;
+  }> = [
+    {title: GOOGLE_SHEET_TAB_NAMES[0], rows: datasets.lineupRows, freezeHeader: false},
+    {title: GOOGLE_SHEET_TAB_NAMES[1], rows: datasets.overviewRows, freezeHeader: true},
+    {title: GOOGLE_SHEET_TAB_NAMES[2], rows: datasets.personRows, freezeHeader: true},
+    {title: GOOGLE_SHEET_TAB_NAMES[3], rows: datasets.unregisteredRows, freezeHeader: true},
   ];
 
   let spreadsheetId = '';
@@ -222,7 +455,7 @@ export async function exportSummaryToGoogleSheet(params: {
           properties: {
             title: tab.title,
             gridProperties: {
-              frozenRowCount: 1,
+              frozenRowCount: tab.freezeHeader ? 1 : 0,
             },
           },
         })),
@@ -269,7 +502,7 @@ export async function exportSummaryToGoogleSheet(params: {
           properties: {
             title: tab.title,
             gridProperties: {
-              frozenRowCount: 1,
+              frozenRowCount: tab.freezeHeader ? 1 : 0,
             },
           },
         },

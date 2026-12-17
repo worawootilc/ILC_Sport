@@ -22,6 +22,11 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import {
+  getSportLineupId,
+  type SportLineupConfig,
+  type SportLineupsMap,
+} from './utils/sportLineup';
 
 const app = initializeApp(firebaseConfig);
 
@@ -294,5 +299,103 @@ export async function removeAdminEmail(adminId: string): Promise<void> {
     await deleteDoc(doc(db, 'admins', adminId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const LINEUP_CACHE_KEY = 'sports_lineups_cache_v1';
+
+export function readCachedSportLineups(): SportLineupsMap {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LINEUP_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as SportLineupsMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedSportLineups(map: SportLineupsMap): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LINEUP_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function loadAllSportLineups(): Promise<SportLineupsMap> {
+  const cached = readCachedSportLineups();
+  if (!auth.currentUser) {
+    return cached;
+  }
+  try {
+    const snapshot = await getDocs(collection(db, 'sportLineups'));
+    const next: SportLineupsMap = {...cached};
+    for (const d of snapshot.docs) {
+      const data = d.data();
+      const sportName = typeof data.sportName === 'string' ? data.sportName.trim() : '';
+      const lineupJson = typeof data.lineupJson === 'string' ? data.lineupJson : '';
+      if (!sportName || !lineupJson) continue;
+      try {
+        const parsed = JSON.parse(lineupJson) as Partial<SportLineupConfig>;
+        next[sportName] = {
+          mainOrder: Array.isArray(parsed.mainOrder)
+            ? parsed.mainOrder.map((n) => String(n))
+            : [],
+          missions:
+            parsed.missions && typeof parsed.missions === 'object' && !Array.isArray(parsed.missions)
+              ? (parsed.missions as Record<string, string>)
+              : {},
+        };
+      } catch {
+        // ignore malformed entry
+      }
+    }
+    writeCachedSportLineups(next);
+    return next;
+  } catch {
+    return cached;
+  }
+}
+
+export async function saveSportLineup(
+  sportName: string,
+  lineup: SportLineupConfig,
+): Promise<void> {
+  const cleanSportName = sportName.trim().slice(0, 120);
+  if (!cleanSportName) {
+    throw new Error('ไม่พบชื่อชนิดกีฬา');
+  }
+  const currentCached = readCachedSportLineups();
+  currentCached[cleanSportName] = lineup;
+  writeCachedSportLineups(currentCached);
+
+  const user = auth.currentUser;
+  if (!user) return;
+
+  const sportId = getSportLineupId(cleanSportName);
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sportId)) {
+    throw new Error('รหัสชนิดกีฬาไม่ถูกต้อง');
+  }
+  const lineupJson = JSON.stringify({
+    mainOrder: lineup.mainOrder,
+    missions: lineup.missions,
+  });
+  if (lineupJson.length > 16000) {
+    throw new Error('ข้อมูลจัดลำดับยาวเกินกำหนด');
+  }
+
+  const path = `sportLineups/${sportId}`;
+  try {
+    await setDoc(doc(db, 'sportLineups', sportId), {
+      sportName: cleanSportName,
+      lineupJson,
+      updatedByUid: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

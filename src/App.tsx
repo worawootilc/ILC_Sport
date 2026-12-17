@@ -18,6 +18,9 @@ import {SummaryView} from './components/SummaryView';
 import {
   auth,
   checkIsUserAdmin,
+  loadAllSportLineups,
+  readCachedSportLineups,
+  saveSportLineup,
   signInAdminWithGoogle,
   signOutAdmin,
 } from './firebase';
@@ -33,6 +36,7 @@ import {
   downloadPersonSummaryCsv,
   downloadPersonSummaryExcel,
 } from './utils/exportSummary';
+import type {SportLineupConfig, SportLineupsMap} from './utils/sportLineup';
 import type {
   PersonSummaryItem,
   RegistrationRecord,
@@ -92,6 +96,7 @@ export default function App() {
   const [customActive, setCustomActive] = useState(() => isUsingCustomGasUrl());
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [showGoogleSheetModal, setShowGoogleSheetModal] = useState(false);
+  const [sportLineups, setSportLineups] = useState<SportLineupsMap>(() => readCachedSportLineups());
   const downloadMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -124,6 +129,10 @@ export default function App() {
         setIsPrimaryAdmin(status.isPrimaryAdmin);
         if (!status.isAdmin) {
           setActiveTab('register');
+        } else {
+          void loadAllSportLineups().then((loaded) => {
+            if (active) setSportLineups(loaded);
+          });
         }
       } catch {
         if (!active) return;
@@ -154,6 +163,7 @@ export default function App() {
       if (status.isAdmin) {
         setShowAdminModal(false);
         void loadAll();
+        void loadAllSportLineups().then((loaded) => setSportLineups(loaded));
       }
     } catch (err) {
       setAuthError(formatAuthErrorMessage(err));
@@ -221,6 +231,14 @@ export default function App() {
       applyApiData(response);
     },
     [applyApiData],
+  );
+
+  const handleUpdateSportLineup = useCallback(
+    async (sportName: string, lineup: SportLineupConfig) => {
+      setSportLineups((prev) => ({...prev, [sportName]: lineup}));
+      await saveSportLineup(sportName, lineup);
+    },
+    [],
   );
 
   const handleOpenEndpointModal = () => {
@@ -364,6 +382,7 @@ export default function App() {
                           registrations,
                           personSummary,
                           sports,
+                          sportLineups,
                         );
                       }}
                       className="w-full text-left px-4 py-2.5 hover:bg-emerald-50 transition-colors border-t border-slate-100"
@@ -372,7 +391,7 @@ export default function App() {
                         ดาวน์โหลด Excel ทั้งหมด (.xlsx)
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        ครบ 4 ชีต: สรุปกีฬา, รายชื่อแยกกีฬา, สรุปรายคน, ยังไม่ลง
+                        ครบ 4 ชีต: ตารางจัดตัวรายกีฬา, สรุปกีฬา, สรุปรายคน, ยังไม่ลง
                       </div>
                     </button>
                     <button
@@ -495,10 +514,12 @@ export default function App() {
             sportSummary={sportSummary}
             registrations={registrations}
             personSummary={personSummary}
+            sportLineups={sportLineups}
             loading={loading}
             onRefresh={() => void loadAll()}
             onSelectUnregistered={handleEditPerson}
             onDataUpdated={applyApiData}
+            onUpdateSportLineup={handleUpdateSportLineup}
             onOpenGoogleSheetExport={() => setShowGoogleSheetModal(true)}
           />
         )}
@@ -573,6 +594,7 @@ export default function App() {
         registrations={registrations}
         personSummary={personSummary}
         sports={sports}
+        sportLineups={sportLineups}
         onClose={() => setShowGoogleSheetModal(false)}
       />
 

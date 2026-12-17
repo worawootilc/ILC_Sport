@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import {buildOrderedSportLineup, type SportLineupsMap} from './sportLineup';
 import type {
   PersonSummaryItem,
   RegistrationRecord,
@@ -59,7 +60,6 @@ function autoFitColumns(rows: Array<Array<string | number>>): XLSX.ColInfo[] {
   for (const row of rows) {
     row.forEach((cell, idx) => {
       const text = String(cell ?? '');
-      // Thai combining marks take slightly less horizontal width; add comfortable padding
       const len = Math.max(8, Math.min(48, text.length + 4));
       if (!maxLengths[idx] || len > maxLengths[idx]) {
         maxLengths[idx] = len;
@@ -137,9 +137,20 @@ function buildPersonMatrixRows(
   return [headers, ...dataRows, summaryRow];
 }
 
+export interface LineupBlockMetadata {
+  sportName: string;
+  titleRowIndex: number;
+  bodyStartRowIndex: number;
+  bodyEndRowIndex: number; // exclusive
+  subTitleRowIndex?: number;
+  subStartRowIndex?: number;
+  subEndRowIndex?: number; // exclusive
+}
+
 export interface SummarySheetDatasets {
+  lineupRows: Array<Array<string | number>>;
+  lineupBlocks: LineupBlockMetadata[];
   overviewRows: Array<Array<string | number>>;
-  bySportRows: Array<Array<string | number>>;
   personRows: Array<Array<string | number>>;
   unregisteredRows: Array<Array<string | number>>;
   registeredAthleteRowCount: number;
@@ -152,10 +163,69 @@ export function buildSummarySheetDatasets(
   registrations: RegistrationRecord[],
   personSummary: PersonSummaryItem[],
   sports: SportConfig[],
+  sportLineups?: SportLineupsMap,
 ): SummarySheetDatasets {
-  const {regMap, rosterMap, personMap} = buildLookupMaps(roster, registrations, personSummary);
+  const {regMap} = buildLookupMaps(roster, registrations, personSummary);
 
-  // Sheet 1: สรุปตามชนิดกีฬา
+  // Sheet 1: ตารางจัดตัวรายกีฬา (3-column clean block format matching user screenshot)
+  const lineupRows: Array<Array<string | number>> = [];
+  const lineupBlocks: LineupBlockMetadata[] = [];
+  let registeredAthleteRowCount = 0;
+
+  for (const sport of sportSummary) {
+    const {orderedMain, orderedSub} = buildOrderedSportLineup(
+      sport,
+      registrations,
+      roster,
+      sportLineups?.[sport.name],
+    );
+
+    const titleRowIndex = lineupRows.length;
+    lineupRows.push(['', sport.name, '']);
+
+    const bodyStartRowIndex = lineupRows.length;
+    if (orderedMain.length > 0) {
+      for (const item of orderedMain) {
+        registeredAthleteRowCount++;
+        lineupRows.push([item.order, item.name, item.mission]);
+      }
+    } else {
+      lineupRows.push(['', 'ยังไม่มีตัวจริง', '']);
+    }
+    if (sport.name.includes('ชักเย่อ') && orderedMain.length > 0) {
+      lineupRows.push(['', 'น้ำหนักรวมตัวจริง', `${sport.mainTotalWeight} / 550 กก.`]);
+    }
+    const bodyEndRowIndex = lineupRows.length;
+
+    let subTitleRowIndex: number | undefined;
+    let subStartRowIndex: number | undefined;
+    let subEndRowIndex: number | undefined;
+    if (orderedSub.length > 0) {
+      subTitleRowIndex = lineupRows.length;
+      lineupRows.push(['', 'สำรอง', '']);
+      subStartRowIndex = lineupRows.length;
+      for (const sub of orderedSub) {
+        registeredAthleteRowCount++;
+        lineupRows.push([sub.order, sub.name, sub.mission]);
+      }
+      subEndRowIndex = lineupRows.length;
+    }
+
+    lineupBlocks.push({
+      sportName: sport.name,
+      titleRowIndex,
+      bodyStartRowIndex,
+      bodyEndRowIndex,
+      subTitleRowIndex,
+      subStartRowIndex,
+      subEndRowIndex,
+    });
+
+    // Blank spacer row between sport blocks
+    lineupRows.push(['', '', '']);
+  }
+
+  // Sheet 2: สรุปตามชนิดกีฬา
   const overviewRows: Array<Array<string | number>> = [
     [
       'กีฬา',
@@ -174,6 +244,12 @@ export function buildSummarySheetDatasets(
     ],
   ];
   for (const sport of sportSummary) {
+    const {orderedMain, orderedSub} = buildOrderedSportLineup(
+      sport,
+      registrations,
+      roster,
+      sportLineups?.[sport.name],
+    );
     overviewRows.push([
       sport.name,
       sport.host || '-',
@@ -186,54 +262,9 @@ export function buildSummarySheetDatasets(
       sport.name.includes('ชักเย่อ') ? sport.mainTotalWeight : '-',
       sport['สถานะ'] ?? sport.status ?? '-',
       sport.rule || '-',
-      sport.mainNames.join(', ') || '-',
-      sport.subNames.join(', ') || '-',
+      orderedMain.map((m) => m.name).join(', ') || '-',
+      orderedSub.map((s) => s.name).join(', ') || '-',
     ]);
-  }
-
-  // Sheet 2: รายชื่อนักกีฬาแยกกีฬา
-  const bySportRows: Array<Array<string | number>> = [
-    [
-      'กีฬา',
-      'ประเภท',
-      'ลำดับ',
-      'ชื่อ-สกุล',
-      'เพศ',
-      'น้ำหนัก (กก.)',
-      'ตำแหน่งที่สนใจ',
-      'ยินดีเป็นตัวสำรองกีฬาอื่น',
-      'หมายเหตุ',
-    ],
-  ];
-  let registeredAthleteRowCount = 0;
-  for (const sport of sportSummary) {
-    const appendGroup = (names: string[], roleLabel: string) => {
-      names.forEach((name, idx) => {
-        const key = name.trim().toLowerCase();
-        const reg = regMap.get(key);
-        const ros = rosterMap.get(key);
-        const per = personMap.get(key);
-        const gender = reg?.gender || ros?.gender || per?.gender || '-';
-        const weight = reg?.weight ?? per?.weight ?? '-';
-        const position = reg?.position || per?.position || '-';
-        const subWilling = reg?.substitute || per?.substitute || '-';
-        const note = reg?.note || per?.note || '-';
-        registeredAthleteRowCount++;
-        bySportRows.push([
-          sport.name,
-          roleLabel,
-          idx + 1,
-          name,
-          gender,
-          weight,
-          position,
-          subWilling,
-          note,
-        ]);
-      });
-    };
-    appendGroup(sport.mainNames, 'ตัวจริง');
-    appendGroup(sport.subNames, 'สำรอง');
   }
 
   // Sheet 3: สรุปรายคน
@@ -250,8 +281,9 @@ export function buildSummarySheetDatasets(
   });
 
   return {
+    lineupRows,
+    lineupBlocks,
     overviewRows,
-    bySportRows,
     personRows,
     unregisteredRows,
     registeredAthleteRowCount,
@@ -265,23 +297,25 @@ export function downloadAthletesSummaryExcel(
   registrations: RegistrationRecord[],
   personSummary: PersonSummaryItem[],
   sports: SportConfig[],
+  sportLineups?: SportLineupsMap,
 ): void {
-  const {overviewRows, bySportRows, personRows, unregisteredRows} = buildSummarySheetDatasets(
+  const {lineupRows, overviewRows, personRows, unregisteredRows} = buildSummarySheetDatasets(
     sportSummary,
     roster,
     registrations,
     personSummary,
     sports,
+    sportLineups,
   );
   const workbook = XLSX.utils.book_new();
+
+  const lineupSheet = XLSX.utils.aoa_to_sheet(lineupRows);
+  lineupSheet['!cols'] = [{wch: 8}, {wch: 36}, {wch: 24}];
+  XLSX.utils.book_append_sheet(workbook, lineupSheet, 'ตารางจัดตัวรายกีฬา');
 
   const overviewSheet = XLSX.utils.aoa_to_sheet(overviewRows);
   overviewSheet['!cols'] = autoFitColumns(overviewRows);
   XLSX.utils.book_append_sheet(workbook, overviewSheet, 'สรุปตามชนิดกีฬา');
-
-  const bySportSheet = XLSX.utils.aoa_to_sheet(bySportRows);
-  bySportSheet['!cols'] = autoFitColumns(bySportRows);
-  XLSX.utils.book_append_sheet(workbook, bySportSheet, 'รายชื่อนักกีฬาแยกกีฬา');
 
   const personSheet = XLSX.utils.aoa_to_sheet(personRows);
   personSheet['!cols'] = autoFitColumns(personRows);

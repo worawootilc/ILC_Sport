@@ -33,6 +33,13 @@ service cloud.firestore {
         && request.auth.token.email == 'worawoot@g.swu.ac.th';
     }
 
+    function isAdmin() {
+      return isPrimaryAdmin()
+        || (isSignedIn()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/admins/$(emailToAdminId(request.auth.token.email))));
+    }
+
     function isValidAdmin(data) {
       return data.keys().hasAll(['email', 'role', 'addedByUid', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['email', 'role', 'addedByUid', 'createdAt', 'updatedAt'])
@@ -48,6 +55,23 @@ service cloud.firestore {
         && data.addedByUid.matches('^[a-zA-Z0-9_\\-]+$')
         && data.addedByUid == request.auth.uid
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSportLineup(data) {
+      return data.keys().hasAll(['sportName', 'lineupJson', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['sportName', 'lineupJson', 'updatedByUid', 'updatedAt'])
+        && data.sportName is string
+        && data.sportName.size() >= 1
+        && data.sportName.size() <= 120
+        && data.lineupJson is string
+        && data.lineupJson.size() >= 2
+        && data.lineupJson.size() <= 16000
+        && data.updatedByUid is string
+        && data.updatedByUid.size() >= 1
+        && data.updatedByUid.size() <= 128
+        && data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedByUid == request.auth.uid
         && data.updatedAt is timestamp;
     }
 
@@ -76,6 +100,22 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'updatedAt']);
 
       allow delete: if isPrimaryAdmin() && isValidId(adminId);
+    }
+
+    match /sportLineups/{sportId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(sportId)
+        && isValidSportLineup(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(sportId)
+        && isValidSportLineup(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(sportId);
     }
   }
 }

@@ -18,6 +18,7 @@ import {
   type ExportGoogleSheetResult,
 } from '../services/googleSheetsExport';
 import {buildSummarySheetDatasets} from '../utils/exportSummary';
+import type {SportLineupsMap} from '../utils/sportLineup';
 import type {
   PersonSummaryItem,
   RegistrationRecord,
@@ -33,6 +34,7 @@ interface GoogleSheetExportModalProps {
   registrations: RegistrationRecord[];
   personSummary: PersonSummaryItem[];
   sports: SportConfig[];
+  sportLineups: SportLineupsMap;
   onClose: () => void;
 }
 
@@ -45,6 +47,7 @@ export const GoogleSheetExportModal: React.FC<GoogleSheetExportModalProps> = ({
   registrations,
   personSummary,
   sports,
+  sportLineups,
   onClose,
 }) => {
   const defaultTitle = useMemo(() => {
@@ -73,8 +76,16 @@ export const GoogleSheetExportModal: React.FC<GoogleSheetExportModalProps> = ({
   }, [open, defaultTitle]);
 
   const datasets = useMemo(
-    () => buildSummarySheetDatasets(sportSummary, roster, registrations, personSummary, sports),
-    [sportSummary, roster, registrations, personSummary, sports],
+    () =>
+      buildSummarySheetDatasets(
+        sportSummary,
+        roster,
+        registrations,
+        personSummary,
+        sports,
+        sportLineups,
+      ),
+    [sportSummary, roster, registrations, personSummary, sports, sportLineups],
   );
 
   if (!open) return null;
@@ -303,12 +314,12 @@ export const GoogleSheetExportModal: React.FC<GoogleSheetExportModalProps> = ({
               </div>
               <ul className="text-sm text-slate-600 space-y-1">
                 <li>
-                  1. <span className="font-medium text-slate-800">สรุปตามชนิดกีฬา</span> —{' '}
-                  {sportSummary.length} ชนิดกีฬา
+                  1. <span className="font-medium text-slate-800">ตารางจัดตัวรายกีฬา</span> —{' '}
+                  {datasets.registeredAthleteRowCount} รายการ (เรียงลำดับพร้อมภารกิจ/ตำแหน่ง)
                 </li>
                 <li>
-                  2. <span className="font-medium text-slate-800">รายชื่อนักกีฬาแยกกีฬา</span> —{' '}
-                  {datasets.registeredAthleteRowCount} รายการ (ตัวจริงและสำรอง)
+                  2. <span className="font-medium text-slate-800">สรุปตามชนิดกีฬา</span> —{' '}
+                  {sportSummary.length} ชนิดกีฬา
                 </li>
                 <li>
                   3. <span className="font-medium text-slate-800">สรุปรายคน</span> —{' '}

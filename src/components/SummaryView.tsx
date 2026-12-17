@@ -1,7 +1,9 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeftRight,
+  ArrowUp,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -17,6 +19,12 @@ import {
 } from 'lucide-react';
 import {submitRegistration} from '../services/sportsApi';
 import {downloadAthletesSummaryExcel} from '../utils/exportSummary';
+import {
+  buildOrderedSportLineup,
+  getMissionSuggestionsForSport,
+  type SportLineupConfig,
+  type SportLineupsMap,
+} from '../utils/sportLineup';
 import type {
   ActiveRole,
   Gender,
@@ -35,10 +43,12 @@ interface SummaryViewProps {
   sportSummary: SportSummaryItem[];
   registrations: RegistrationRecord[];
   personSummary: PersonSummaryItem[];
+  sportLineups: SportLineupsMap;
   loading: boolean;
   onRefresh: () => void;
   onSelectUnregistered: (name: string) => void;
   onDataUpdated: (response: SportsApiResponse) => void;
+  onUpdateSportLineup: (sportName: string, lineup: SportLineupConfig) => Promise<void>;
   onOpenGoogleSheetExport: () => void;
 }
 
@@ -75,10 +85,12 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   sportSummary,
   registrations,
   personSummary,
+  sportLineups,
   loading,
   onRefresh,
   onSelectUnregistered,
   onDataUpdated,
+  onUpdateSportLineup,
   onOpenGoogleSheetExport,
 }) => {
   const [addingSport, setAddingSport] = useState<string | null>(null);
@@ -87,6 +99,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   const [selectedPersonName, setSelectedPersonName] = useState('');
   const [selectedRole, setSelectedRole] = useState<ActiveRole>('ตัวจริง');
   const [weightInput, setWeightInput] = useState('');
+  const [missionDrafts, setMissionDrafts] = useState<Record<string, string>>({});
 
   const [confirmRemoveKey, setConfirmRemoveKey] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -323,6 +336,64 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     );
   };
 
+  const handleMoveMainPlayer = async (
+    sportName: string,
+    orderedNames: string[],
+    index: number,
+    direction: -1 | 1,
+  ) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= orderedNames.length) return;
+    const nextOrder = [...orderedNames];
+    const [moved] = nextOrder.splice(index, 1);
+    nextOrder.splice(targetIdx, 0, moved);
+    const current = sportLineups[sportName] || {mainOrder: [], missions: {}};
+    try {
+      await onUpdateSportLineup(sportName, {
+        mainOrder: nextOrder,
+        missions: {...current.missions},
+      });
+    } catch (err) {
+      setFeedback(
+        sportName,
+        'error',
+        err instanceof Error ? err.message : 'ไม่สามารถบันทึกลำดับได้',
+      );
+    }
+  };
+
+  const handleCommitMission = async (
+    sportName: string,
+    orderedNames: string[],
+    playerName: string,
+    newValue: string,
+    currentDisplayValue: string,
+  ) => {
+    const draftKey = `${sportName}::${playerName}`;
+    setMissionDrafts((prev) => {
+      if (!(draftKey in prev)) return prev;
+      const next = {...prev};
+      delete next[draftKey];
+      return next;
+    });
+    const trimmed = newValue.trim();
+    if (trimmed === currentDisplayValue.trim()) return;
+    const current = sportLineups[sportName] || {mainOrder: orderedNames, missions: {}};
+    const nextMissions = {...current.missions, [playerName]: trimmed};
+    try {
+      await onUpdateSportLineup(sportName, {
+        mainOrder: current.mainOrder.length > 0 ? current.mainOrder : orderedNames,
+        missions: nextMissions,
+      });
+    } catch (err) {
+      setFeedback(
+        sportName,
+        'error',
+        err instanceof Error ? err.message : 'ไม่สามารถบันทึกภารกิจ/ตำแหน่งได้',
+      );
+    }
+  };
+
   if (loading && sportSummary.length === 0) {
     return (
       <div className="space-y-6">
@@ -401,6 +472,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                   registrations,
                   personSummary,
                   sports,
+                  sportLineups,
                 )
               }
               disabled={loading || sportSummary.length === 0}
@@ -429,116 +501,86 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             const isAddingHere = addingSport === sport.name;
             const feedback = cardFeedback[sport.name];
             const isAddingBusy = busyKey === `add:${sport.name}`;
+            const {orderedMain, orderedSub} = buildOrderedSportLineup(
+              sport,
+              registrations,
+              roster,
+              sportLineups[sport.name],
+            );
+            const orderedMainNames = orderedMain.map((m) => m.name);
+            const missionSuggestions = getMissionSuggestionsForSport(sport.name);
+            const datalistId = `missions-${sport.name.replace(/\s+/g, '-')}`;
 
-            const renderPlayerList = (names: string[], role: ActiveRole) => {
-              if (names.length === 0) {
+            const renderRowActions = (playerName: string, role: ActiveRole) => {
+              const nextSwitchRole: ActiveRole = role === 'ตัวจริง' ? 'สำรอง' : 'ตัวจริง';
+              const rowKey = `${sport.name}::${playerName}`;
+              const isConfirming = confirmRemoveKey === rowKey;
+              const isRowBusy =
+                busyKey === `remove:${rowKey}` || busyKey === `switch:${rowKey}`;
+
+              if (isConfirming) {
                 return (
-                  <p className="text-sm text-slate-400">
-                    {role === 'ตัวจริง' ? 'ยังไม่มีตัวจริง' : 'ยังไม่มีสำรอง'}
-                  </p>
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={isRowBusy}
+                      onClick={() =>
+                        void updatePlayerSportRole(
+                          sport.name,
+                          playerName,
+                          null,
+                          `remove:${rowKey}`,
+                        )
+                      }
+                      className="px-2 py-1 rounded text-xs font-semibold bg-red-600 hover:bg-red-700 disabled:bg-red-300 text-white whitespace-nowrap"
+                    >
+                      {isRowBusy ? 'ลบ...' : 'ยืนยัน'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isRowBusy}
+                      onClick={() => setConfirmRemoveKey(null)}
+                      className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-200/70 whitespace-nowrap"
+                    >
+                      ยกเลิก
+                    </button>
+                  </div>
                 );
               }
-              const nextSwitchRole: ActiveRole = role === 'ตัวจริง' ? 'สำรอง' : 'ตัวจริง';
+
               return (
-                <ol className="space-y-2 text-sm text-slate-700">
-                  {names.map((playerName, idx) => {
-                    const keyLower = playerName.trim().toLowerCase();
-                    const reg = registrationLookup.get(keyLower);
-                    const personSum = personSummaryLookup.get(keyLower);
-                    const rosterPerson = rosterLookup.get(keyLower);
-                    const playerWeight = reg?.weight ?? personSum?.weight ?? null;
-                    const playerGender = reg?.gender || rosterPerson?.gender || personSum?.gender || '';
-                    const rowKey = `${sport.name}::${playerName}`;
-                    const isConfirming = confirmRemoveKey === rowKey;
-                    const isRowBusy =
-                      busyKey === `remove:${rowKey}` || busyKey === `switch:${rowKey}`;
-
-                    return (
-                      <li
-                        key={`${playerName}-${idx}`}
-                        className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 -mx-2 hover:bg-slate-50 transition-colors"
-                      >
-                        <span className="truncate min-w-0">
-                          <span className="text-slate-400 tabular-nums mr-1.5">{idx + 1}.</span>
-                          {playerName}
-                        </span>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          {isTugOfWar && playerWeight ? (
-                            <span className="text-xs sm:text-sm text-slate-500 tabular-nums mr-1">
-                              {playerWeight} กก.
-                            </span>
-                          ) : playerGender ? (
-                            <span className="text-xs sm:text-sm text-slate-400 mr-1">
-                              {playerGender === 'ชาย' ? 'ช' : 'ญ'}
-                            </span>
-                          ) : null}
-
-                          {isConfirming ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={isRowBusy}
-                                onClick={() =>
-                                  void updatePlayerSportRole(
-                                    sport.name,
-                                    playerName,
-                                    null,
-                                    `remove:${rowKey}`,
-                                  )
-                                }
-                                className="px-2 py-1 rounded text-xs font-semibold bg-red-600 hover:bg-red-700 disabled:bg-red-300 text-white whitespace-nowrap"
-                              >
-                                {isRowBusy ? 'กำลังลบ...' : 'ยืนยัน'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isRowBusy}
-                                onClick={() => setConfirmRemoveKey(null)}
-                                className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-200/70 whitespace-nowrap"
-                              >
-                                ยกเลิก
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                disabled={Boolean(busyKey)}
-                                title={`ย้ายเป็น${nextSwitchRole}`}
-                                aria-label={`ย้าย ${playerName} ไปเป็น${nextSwitchRole} ใน ${sport.name}`}
-                                onClick={() =>
-                                  void updatePlayerSportRole(
-                                    sport.name,
-                                    playerName,
-                                    nextSwitchRole,
-                                    `switch:${rowKey}`,
-                                  )
-                                }
-                                className="p-1.5 rounded-md text-slate-400 hover:text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 transition-colors"
-                              >
-                                <ArrowLeftRight className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={Boolean(busyKey)}
-                                title="เอาออกจากกีฬานี้"
-                                aria-label={`เอา ${playerName} ออกจาก ${sport.name}`}
-                                onClick={() => {
-                                  setConfirmRemoveKey(rowKey);
-                                  clearFeedback(sport.name);
-                                }}
-                                className="p-1.5 rounded-md text-slate-400 hover:text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors"
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
+                <div className="inline-flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    disabled={Boolean(busyKey)}
+                    title={`ย้ายเป็น${nextSwitchRole}`}
+                    aria-label={`ย้าย ${playerName} ไปเป็น${nextSwitchRole} ใน ${sport.name}`}
+                    onClick={() =>
+                      void updatePlayerSportRole(
+                        sport.name,
+                        playerName,
+                        nextSwitchRole,
+                        `switch:${rowKey}`,
+                      )
+                    }
+                    className="p-1.5 rounded-md text-slate-400 hover:text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 transition-colors"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyKey)}
+                    title="เอาออกจากกีฬานี้"
+                    aria-label={`เอา ${playerName} ออกจาก ${sport.name}`}
+                    onClick={() => {
+                      setConfirmRemoveKey(rowKey);
+                      clearFeedback(sport.name);
+                    }}
+                    className="p-1.5 rounded-md text-slate-400 hover:text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               );
             };
 
@@ -814,20 +856,183 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                     </div>
                   )}
 
-                  {/* Separate Main & Sub lists */}
-                  <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <div className="text-sm font-semibold text-emerald-800 mb-2">
-                        รายชื่อตัวจริง ({sport.mainNames.length})
-                      </div>
-                      {renderPlayerList(sport.mainNames, 'ตัวจริง')}
-                    </div>
+                  {/* Bordered Lineup Table matching reference screenshot */}
+                  <div className="mt-4 pt-4 border-t border-slate-100 space-y-4">
+                    {missionSuggestions.length > 0 && (
+                      <datalist id={datalistId}>
+                        {missionSuggestions.map((item) => (
+                          <option key={item} value={item} />
+                        ))}
+                      </datalist>
+                    )}
 
                     <div>
-                      <div className="text-sm font-semibold text-amber-800 mb-2">
-                        รายชื่อสำรอง ({sport.subNames.length})
+                      <div className="flex items-end justify-between gap-2">
+                        <div className="inline-block border-2 border-slate-900 bg-white px-3 py-1.5 text-sm sm:text-base font-bold text-slate-900 -mb-[2px] relative z-10">
+                          {sport.name}
+                        </div>
+                        <span className="text-xs font-medium text-emerald-700 pb-1">
+                          ตัวจริง {orderedMain.length} คน (เรียงลำดับ / แก้ไขภารกิจได้)
+                        </span>
                       </div>
-                      {renderPlayerList(sport.subNames, 'สำรอง')}
+
+                      {orderedMain.length === 0 ? (
+                        <div className="border-2 border-slate-900 bg-white px-4 py-3 text-sm text-slate-400">
+                          ยังไม่มีรายชื่อตัวจริง
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto border-2 border-slate-900 bg-white">
+                          <table className="w-full border-collapse text-sm">
+                            <tbody>
+                              {orderedMain.map((entry, idx) => {
+                                const draftKey = `${sport.name}::${entry.name}`;
+                                const inputVal =
+                                  draftKey in missionDrafts
+                                    ? missionDrafts[draftKey]
+                                    : entry.mission;
+                                return (
+                                  <tr
+                                    key={`${entry.name}-${idx}`}
+                                    className="border-b border-slate-800 last:border-b-0 hover:bg-slate-50/70"
+                                  >
+                                    <td className="w-14 border-r border-slate-800 px-1.5 py-2 text-center font-semibold text-slate-800 tabular-nums align-middle">
+                                      <div className="inline-flex items-center gap-0.5">
+                                        {orderedMain.length > 1 && (
+                                          <div className="flex flex-col">
+                                            <button
+                                              type="button"
+                                              disabled={idx === 0}
+                                              title="เลื่อนขึ้น"
+                                              aria-label={`เลื่อน ${entry.name} ขึ้น`}
+                                              onClick={() =>
+                                                void handleMoveMainPlayer(
+                                                  sport.name,
+                                                  orderedMainNames,
+                                                  idx,
+                                                  -1,
+                                                )
+                                              }
+                                              className="text-slate-400 hover:text-slate-800 disabled:opacity-20 leading-none"
+                                            >
+                                              <ArrowUp className="w-3 h-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={idx === orderedMain.length - 1}
+                                              title="เลื่อนลง"
+                                              aria-label={`เลื่อน ${entry.name} ลง`}
+                                              onClick={() =>
+                                                void handleMoveMainPlayer(
+                                                  sport.name,
+                                                  orderedMainNames,
+                                                  idx,
+                                                  1,
+                                                )
+                                              }
+                                              className="text-slate-400 hover:text-slate-800 disabled:opacity-20 leading-none"
+                                            >
+                                              <ArrowDown className="w-3 h-3" />
+                                            </button>
+                                          </div>
+                                        )}
+                                        <span className="min-w-[16px]">{entry.order}</span>
+                                      </div>
+                                    </td>
+                                    <td className="border-r border-slate-800 px-3 py-2 text-slate-900 font-medium align-middle">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="truncate">{entry.name}</span>
+                                        {entry.gender && (
+                                          <span className="text-xs text-slate-400 shrink-0">
+                                            {entry.gender === 'ชาย' ? 'ช' : 'ญ'}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="w-36 sm:w-44 border-r border-slate-200 px-2 py-1 align-middle">
+                                      <input
+                                        type="text"
+                                        list={
+                                          missionSuggestions.length > 0 ? datalistId : undefined
+                                        }
+                                        value={inputVal}
+                                        placeholder="ระบุภารกิจ/ตำแหน่ง"
+                                        aria-label={`ภารกิจหรือตำแหน่งของ ${entry.name}`}
+                                        onChange={(e) =>
+                                          setMissionDrafts((prev) => ({
+                                            ...prev,
+                                            [draftKey]: e.target.value,
+                                          }))
+                                        }
+                                        onBlur={(e) =>
+                                          void handleCommitMission(
+                                            sport.name,
+                                            orderedMainNames,
+                                            entry.name,
+                                            e.target.value,
+                                            entry.mission,
+                                          )
+                                        }
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            e.currentTarget.blur();
+                                          }
+                                        }}
+                                        className="w-full px-2 py-1 rounded text-sm text-slate-800 placeholder:text-slate-300 bg-transparent hover:bg-slate-100/80 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                      />
+                                    </td>
+                                    <td className="w-20 px-1.5 py-1 text-right align-middle">
+                                      {renderRowActions(entry.name, 'ตัวจริง')}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Sub list */}
+                    <div>
+                      <div className="text-xs font-semibold text-amber-800 mb-1.5">
+                        รายชื่อสำรอง ({orderedSub.length})
+                      </div>
+                      {orderedSub.length === 0 ? (
+                        <p className="text-sm text-slate-400">ยังไม่มีสำรอง</p>
+                      ) : (
+                        <div className="overflow-x-auto border border-slate-400 bg-white">
+                          <table className="w-full border-collapse text-sm">
+                            <tbody>
+                              {orderedSub.map((sub, idx) => (
+                                <tr
+                                  key={`${sub.name}-${idx}`}
+                                  className="border-b border-slate-300 last:border-b-0 hover:bg-slate-50/70"
+                                >
+                                  <td className="w-10 border-r border-slate-300 px-2 py-1.5 text-center text-slate-500 tabular-nums">
+                                    {sub.order}
+                                  </td>
+                                  <td className="border-r border-slate-300 px-3 py-1.5 text-slate-800">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="truncate">{sub.name}</span>
+                                      {sub.gender && (
+                                        <span className="text-xs text-slate-400 shrink-0">
+                                          {sub.gender === 'ชาย' ? 'ช' : 'ญ'}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="w-28 border-r border-slate-200 px-2.5 py-1.5 text-xs text-slate-600">
+                                    {sub.mission || '-'}
+                                  </td>
+                                  <td className="w-20 px-1.5 py-1 text-right">
+                                    {renderRowActions(sub.name, 'สำรอง')}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
