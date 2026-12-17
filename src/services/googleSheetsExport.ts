@@ -175,7 +175,7 @@ function buildStyleRequests(
           sheetId,
           dimension: 'COLUMNS',
           startIndex: 0,
-          endColumnIndex: colCount,
+          endIndex: colCount,
         },
       },
     });
