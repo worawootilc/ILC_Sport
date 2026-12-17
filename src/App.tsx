@@ -1,7 +1,17 @@
-import {useCallback, useEffect, useState} from 'react';
-import {AlertTriangle, Lock, RefreshCw, ShieldCheck, X} from 'lucide-react';
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  Download,
+  FileSpreadsheet,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import {onAuthStateChanged, type User} from 'firebase/auth';
 import {AdminAuthModal} from './components/AdminAuthModal';
+import {GoogleSheetExportModal} from './components/GoogleSheetExportModal';
 import {PersonSummaryView} from './components/PersonSummaryView';
 import {RegistrationForm} from './components/RegistrationForm';
 import {SummaryView} from './components/SummaryView';
@@ -18,6 +28,11 @@ import {
   isUsingCustomGasUrl,
   setCustomGasUrl,
 } from './services/sportsApi';
+import {
+  downloadAthletesSummaryExcel,
+  downloadPersonSummaryCsv,
+  downloadPersonSummaryExcel,
+} from './utils/exportSummary';
 import type {
   PersonSummaryItem,
   RegistrationRecord,
@@ -75,6 +90,19 @@ export default function App() {
   const [endpointInput, setEndpointInput] = useState('');
   const [endpointError, setEndpointError] = useState<string | null>(null);
   const [customActive, setCustomActive] = useState(() => isUsingCustomGasUrl());
+  const [showDownloadMenu, setShowDownloadMenu] = useState(false);
+  const [showGoogleSheetModal, setShowGoogleSheetModal] = useState(false);
+  const downloadMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(event.target as Node)) {
+        setShowDownloadMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -285,6 +313,102 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && (
+              <div ref={downloadMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-expanded={showDownloadMenu}
+                  aria-haspopup="menu"
+                  disabled={loading && sportSummary.length === 0}
+                  onClick={() => setShowDownloadMenu((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-4 h-4" />
+                  <span className="hidden md:inline">ส่งออกสรุป</span>
+                  <span className="md:hidden">ส่งออก</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+
+                {showDownloadMenu && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-40"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowDownloadMenu(false);
+                        setShowGoogleSheetModal(true);
+                      }}
+                      className="w-full text-left px-4 py-2.5 hover:bg-indigo-50 transition-colors flex items-start gap-2.5"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-sm font-semibold text-indigo-950">
+                          สรุปลงใน Google Sheet
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          สร้างไฟล์ใหม่หรืออัปเดตลง Google Sheet เดิม 4 ชีต
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowDownloadMenu(false);
+                        downloadAthletesSummaryExcel(
+                          sportSummary,
+                          roster,
+                          registrations,
+                          personSummary,
+                          sports,
+                        );
+                      }}
+                      className="w-full text-left px-4 py-2.5 hover:bg-emerald-50 transition-colors border-t border-slate-100"
+                    >
+                      <div className="text-sm font-semibold text-slate-900">
+                        ดาวน์โหลด Excel ทั้งหมด (.xlsx)
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        ครบ 4 ชีต: สรุปกีฬา, รายชื่อแยกกีฬา, สรุปรายคน, ยังไม่ลง
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowDownloadMenu(false);
+                        downloadPersonSummaryExcel(personSummary, sports);
+                      }}
+                      className="w-full text-left px-4 py-2.5 hover:bg-slate-50 transition-colors border-t border-slate-100"
+                    >
+                      <div className="text-sm font-semibold text-slate-900">
+                        เฉพาะตารางสรุปรายคน (.xlsx)
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        ตารางเมทริกซ์รายชื่อทุกคนในระบบ
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowDownloadMenu(false);
+                        downloadPersonSummaryCsv(personSummary, sports);
+                      }}
+                      className="w-full text-left px-4 py-2.5 hover:bg-slate-50 transition-colors border-t border-slate-100"
+                    >
+                      <div className="text-sm font-medium text-slate-700">
+                        ตารางสรุปรายคน (.csv)
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -367,6 +491,7 @@ export default function App() {
         {currentTab === 'summary' && isAdmin && (
           <SummaryView
             roster={roster}
+            sports={sports}
             sportSummary={sportSummary}
             registrations={registrations}
             personSummary={personSummary}
@@ -374,6 +499,7 @@ export default function App() {
             onRefresh={() => void loadAll()}
             onSelectUnregistered={handleEditPerson}
             onDataUpdated={applyApiData}
+            onOpenGoogleSheetExport={() => setShowGoogleSheetModal(true)}
           />
         )}
 
@@ -385,6 +511,7 @@ export default function App() {
             canDelete={!customActive}
             onEditPerson={handleEditPerson}
             onDeletePerson={handleDeletePerson}
+            onOpenGoogleSheetExport={() => setShowGoogleSheetModal(true)}
           />
         )}
       </main>
@@ -437,6 +564,16 @@ export default function App() {
         onClose={() => setShowAdminModal(false)}
         onSignIn={handleAdminSignIn}
         onSignOut={handleAdminSignOut}
+      />
+
+      <GoogleSheetExportModal
+        open={showGoogleSheetModal && isAdmin}
+        sportSummary={sportSummary}
+        roster={roster}
+        registrations={registrations}
+        personSummary={personSummary}
+        sports={sports}
+        onClose={() => setShowGoogleSheetModal(false)}
       />
 
       {showEndpointModal && isAdmin && (

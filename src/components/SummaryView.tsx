@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Download,
+  FileSpreadsheet,
   Plus,
   RefreshCw,
   Scale,
@@ -14,12 +16,14 @@ import {
   X,
 } from 'lucide-react';
 import {submitRegistration} from '../services/sportsApi';
+import {downloadAthletesSummaryExcel} from '../utils/exportSummary';
 import type {
   ActiveRole,
   Gender,
   PersonSummaryItem,
   RegistrationRecord,
   RosterPerson,
+  SportConfig,
   SportSummaryItem,
   SportsApiResponse,
   SubstituteWillingness,
@@ -27,6 +31,7 @@ import type {
 
 interface SummaryViewProps {
   roster: RosterPerson[];
+  sports: SportConfig[];
   sportSummary: SportSummaryItem[];
   registrations: RegistrationRecord[];
   personSummary: PersonSummaryItem[];
@@ -34,6 +39,7 @@ interface SummaryViewProps {
   onRefresh: () => void;
   onSelectUnregistered: (name: string) => void;
   onDataUpdated: (response: SportsApiResponse) => void;
+  onOpenGoogleSheetExport: () => void;
 }
 
 function getStatusBadgeStyle(statusRaw: string): {
@@ -65,6 +71,7 @@ function getStatusBadgeStyle(statusRaw: string): {
 
 export const SummaryView: React.FC<SummaryViewProps> = ({
   roster,
+  sports,
   sportSummary,
   registrations,
   personSummary,
@@ -72,6 +79,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   onRefresh,
   onSelectUnregistered,
   onDataUpdated,
+  onOpenGoogleSheetExport,
 }) => {
   const [addingSport, setAddingSport] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -374,15 +382,43 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               เทียบจำนวนผู้สมัคร ชาย/หญิง และน้ำหนักรวม พร้อมเพิ่ม สลับ หรือเอาชื่อออกได้ทันที
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition-colors whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            รีเฟรชข้อมูล
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenGoogleSheetExport}
+              disabled={loading || sportSummary.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              สรุปลง Google Sheet
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadAthletesSummaryExcel(
+                  sportSummary,
+                  roster,
+                  registrations,
+                  personSummary,
+                  sports,
+                )
+              }
+              disabled={loading || sportSummary.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="w-4 h-4" />
+              ดาวน์โหลด Excel
+            </button>
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              รีเฟรชข้อมูล
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">

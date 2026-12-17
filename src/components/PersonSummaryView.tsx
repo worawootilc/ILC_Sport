@@ -1,5 +1,6 @@
 import React, {useMemo, useState} from 'react';
-import {Check, Download, Edit3, Search, Trash2} from 'lucide-react';
+import {Check, Download, Edit3, FileSpreadsheet, Search, Trash2} from 'lucide-react';
+import {downloadPersonSummaryExcel} from '../utils/exportSummary';
 import type {PersonSummaryItem, SportConfig} from '../types/sports';
 
 interface PersonSummaryViewProps {
@@ -9,6 +10,7 @@ interface PersonSummaryViewProps {
   canDelete: boolean;
   onEditPerson: (name: string) => void;
   onDeletePerson: (name: string) => Promise<void>;
+  onOpenGoogleSheetExport: () => void;
 }
 
 type StatusFilter = 'all' | 'registered' | 'unregistered';
@@ -20,14 +22,6 @@ const DEFAULT_SPORT_COLUMNS = [
   'ชักเย่อ',
 ];
 
-function escapeCsvCell(value: string | number): string {
-  const str = String(value ?? '');
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
   personSummary,
   sports,
@@ -35,6 +29,7 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
   canDelete,
   onEditPerson,
   onDeletePerson,
+  onOpenGoogleSheetExport,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -89,67 +84,8 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
     return totals;
   }, [filteredRows, sportColumns]);
 
-  const handleDownloadCsv = () => {
-    const headers = [
-      'ชื่อ-สกุล',
-      'เพศ',
-      'สถานะ',
-      'น้ำหนัก (กก.)',
-      ...sportColumns,
-      'จำนวนกีฬาที่ลง',
-      '✓ ตัวจริง',
-      'สำรอง',
-      'ตัวจริง (กีฬา)',
-      'สำรอง (กีฬา)',
-      'ยินดีเป็นตัวสำรอง',
-    ];
-
-    const rows = filteredRows.map((p) => [
-      p.name,
-      p.gender || '-',
-      p.status,
-      p.weight ?? '-',
-      ...sportColumns.map((col) => p.sportValues[col] || '-'),
-      p.totalSports,
-      p.mainCount,
-      p.subCount,
-      p.mainSports.join('; ') || '-',
-      p.subSports.join('; ') || '-',
-      p.substitute || '-',
-    ]);
-
-    const summaryRow = [
-      'รวม ✓ ตัวจริง (ชาย/หญิง)',
-      '',
-      '',
-      '',
-      ...sportColumns.map((col) => {
-        const t = footerTotals[col];
-        return `${t.total} (ช ${t.male} / ญ ${t.female})`;
-      }),
-      filteredRows.reduce((s, r) => s + r.totalSports, 0),
-      filteredRows.reduce((s, r) => s + r.mainCount, 0),
-      filteredRows.reduce((s, r) => s + r.subCount, 0),
-      '',
-      '',
-      '',
-    ];
-
-    const csvLines = [
-      headers.map(escapeCsvCell).join(','),
-      ...rows.map((r) => r.map(escapeCsvCell).join(',')),
-      summaryRow.map(escapeCsvCell).join(','),
-    ].join('\r\n');
-
-    const blob = new Blob(['\uFEFF' + csvLines], {type: 'text/csv;charset=utf-8;'});
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `person-summary-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleDownloadExcel = () => {
+    downloadPersonSummaryExcel(filteredRows, sports);
   };
 
   const handleConfirmDelete = async (name: string) => {
@@ -226,12 +162,22 @@ export const PersonSummaryView: React.FC<PersonSummaryViewProps> = ({
 
           <button
             type="button"
-            onClick={handleDownloadCsv}
+            onClick={onOpenGoogleSheetExport}
+            disabled={personSummary.length === 0}
+            className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            สรุปลง Google Sheet
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadExcel}
             disabled={filteredRows.length === 0}
-            className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
           >
             <Download className="w-4 h-4" />
-            ดาวน์โหลด CSV
+            ดาวน์โหลด Excel
           </button>
         </div>
       </div>

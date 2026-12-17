@@ -4,6 +4,7 @@ import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
   getAuth,
+  onAuthStateChanged,
   setPersistence,
   signInWithPopup,
   signOut,
@@ -24,10 +25,28 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const configWithOptionalDb = firebaseConfig as Record<string, unknown>;
+const firestoreDatabaseId =
+  typeof configWithOptionalDb.firestoreDatabaseId === 'string' &&
+  configWithOptionalDb.firestoreDatabaseId.trim()
+    ? configWithOptionalDb.firestoreDatabaseId.trim()
+    : undefined;
+
+export const db = firestoreDatabaseId
+  ? getFirestore(app, firestoreDatabaseId)
+  : getFirestore(app);
 export const auth = getAuth(app);
 
 export const PRIMARY_ADMIN_EMAIL = 'worawoot@g.swu.ac.th';
+export const GOOGLE_SHEETS_SCOPES = ['https://www.googleapis.com/auth/spreadsheets'] as const;
+
+let cachedGoogleAccessToken: string | null = null;
+
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    cachedGoogleAccessToken = null;
+  }
+});
 
 export enum OperationType {
   CREATE = 'create',
@@ -106,6 +125,29 @@ export interface AdminUserRecord {
 
 let pendingSignIn: Promise<User> | null = null;
 
+function createGoogleProvider(forceConsent = false): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  for (const scope of GOOGLE_SHEETS_SCOPES) {
+    provider.addScope(scope);
+  }
+  const params: Record<string, string> = {
+    prompt: forceConsent ? 'consent select_account' : 'select_account',
+  };
+  if (auth.currentUser?.email) {
+    params.login_hint = auth.currentUser.email;
+  }
+  provider.setCustomParameters(params);
+  return provider;
+}
+
+export function getGoogleAccessToken(): string | null {
+  return cachedGoogleAccessToken;
+}
+
+export function clearGoogleAccessToken(): void {
+  cachedGoogleAccessToken = null;
+}
+
 export async function signInAdminWithGoogle(): Promise<User> {
   if (pendingSignIn) {
     return pendingSignIn;
@@ -113,10 +155,13 @@ export async function signInAdminWithGoogle(): Promise<User> {
   pendingSignIn = (async () => {
     try {
       await setPersistence(auth, browserLocalPersistence);
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({prompt: 'select_account'});
-      const credential = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
-      return credential.user;
+      const provider = createGoogleProvider(false);
+      const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedGoogleAccessToken = credential.accessToken;
+      }
+      return result.user;
     } finally {
       pendingSignIn = null;
     }
@@ -124,7 +169,39 @@ export async function signInAdminWithGoogle(): Promise<User> {
   return pendingSignIn;
 }
 
+export async function authorizeGoogleSheetsAccess(): Promise<string> {
+  if (pendingSignIn) {
+    await pendingSignIn;
+    if (cachedGoogleAccessToken) {
+      return cachedGoogleAccessToken;
+    }
+  }
+  let resolvedToken: string | null = null;
+  pendingSignIn = (async () => {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      const provider = createGoogleProvider(true);
+      const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (!credential?.accessToken) {
+        throw new Error('ไม่ได้รับสิทธิ์เข้าถึง Google Sheets จากบัญชี Google');
+      }
+      cachedGoogleAccessToken = credential.accessToken;
+      resolvedToken = credential.accessToken;
+      return result.user;
+    } finally {
+      pendingSignIn = null;
+    }
+  })();
+  await pendingSignIn;
+  if (!resolvedToken) {
+    throw new Error('ไม่สามารถยืนยันสิทธิ์ Google Sheets ได้ กรุณาลองใหม่อีกครั้ง');
+  }
+  return resolvedToken;
+}
+
 export async function signOutAdmin(): Promise<void> {
+  cachedGoogleAccessToken = null;
   await signOut(auth);
 }
 

@@ -31,10 +31,10 @@ function loadFirebaseConfig(): FirebaseClientConfig | null {
   try {
     const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
     const parsed = JSON.parse(raw) as Partial<FirebaseClientConfig>;
-    if (parsed.projectId && parsed.firestoreDatabaseId) {
+    if (parsed.projectId) {
       return {
         projectId: parsed.projectId,
-        firestoreDatabaseId: parsed.firestoreDatabaseId,
+        firestoreDatabaseId: parsed.firestoreDatabaseId || '(default)',
       };
     }
   } catch {
