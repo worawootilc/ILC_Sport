@@ -125,6 +125,10 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
                 หน้า <strong>สรุปผล</strong> และ <strong>สรุปรายคน</strong> เปิดให้เฉพาะ Admin เข้าดูได้
                 กรุณาเข้าสู่ระบบด้วยบัญชี Google ของผู้ดูแลระบบ
               </p>
+              <p className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                หากเปิดผ่านแอป LINE / Messenger หรือโหมดไม่ระบุตัวตนแล้วติดปัญหา sessionStorage
+                ให้กดเปิดลิงก์ในแอป Chrome หรือ Safari ปกติแทนครับ
+              </p>
               {authError && (
                 <div className="flex items-start gap-2 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-800">
                   <AlertTriangle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />

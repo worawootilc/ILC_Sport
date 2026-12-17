@@ -42,7 +42,15 @@ function formatAuthErrorMessage(err: unknown): string {
     const host = typeof window !== 'undefined' ? window.location.hostname : '';
     return `โดเมน ${host ? `"${host}" ` : ''}ยังไม่ได้รับอนุญาตใน Firebase Authentication — กรุณาเพิ่มโดเมนนี้ใน Firebase Console > Authentication > Settings > Authorized domains`;
   }
-  return err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
+  const msg = err instanceof Error ? err.message : '';
+  if (
+    msg.includes('missing initial state') ||
+    msg.includes('sessionStorage') ||
+    code === 'auth/missing-or-invalid-nonce'
+  ) {
+    return 'เบราว์เซอร์บล็อก sessionStorage ข้ามโดเมน (มักเกิดในแอป LINE/Messenger, โหมดไม่ระบุตัวตน หรือ Safari ที่ปิดคุกกี้ข้ามเว็บไซต์) กรุณาเปิดลิงก์ในเบราว์เซอร์ Chrome หรือ Safari ปกติแล้วลองใหม่ครับ';
+  }
+  return msg || 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
 }
 
 export default function App() {
@@ -361,9 +369,11 @@ export default function App() {
             roster={roster}
             sportSummary={sportSummary}
             registrations={registrations}
+            personSummary={personSummary}
             loading={loading}
             onRefresh={() => void loadAll()}
             onSelectUnregistered={handleEditPerson}
+            onDataUpdated={applyApiData}
           />
         )}
 

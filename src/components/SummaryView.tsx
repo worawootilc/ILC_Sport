@@ -1,25 +1,39 @@
-import React, {useMemo} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
+  ArrowLeftRight,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  Plus,
   RefreshCw,
   Scale,
+  Search,
   UserPlus,
+  X,
 } from 'lucide-react';
+import {submitRegistration} from '../services/sportsApi';
 import type {
+  ActiveRole,
+  Gender,
+  PersonSummaryItem,
   RegistrationRecord,
   RosterPerson,
   SportSummaryItem,
+  SportsApiResponse,
+  SubstituteWillingness,
 } from '../types/sports';
 
 interface SummaryViewProps {
   roster: RosterPerson[];
   sportSummary: SportSummaryItem[];
   registrations: RegistrationRecord[];
+  personSummary: PersonSummaryItem[];
   loading: boolean;
   onRefresh: () => void;
   onSelectUnregistered: (name: string) => void;
+  onDataUpdated: (response: SportsApiResponse) => void;
 }
 
 function getStatusBadgeStyle(statusRaw: string): {
@@ -53,10 +67,37 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   roster,
   sportSummary,
   registrations,
+  personSummary,
   loading,
   onRefresh,
   onSelectUnregistered,
+  onDataUpdated,
 }) => {
+  const [addingSport, setAddingSport] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [selectedPersonName, setSelectedPersonName] = useState('');
+  const [selectedRole, setSelectedRole] = useState<ActiveRole>('ตัวจริง');
+  const [weightInput, setWeightInput] = useState('');
+
+  const [confirmRemoveKey, setConfirmRemoveKey] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [cardFeedback, setCardFeedback] = useState<
+    Record<string, {type: 'error' | 'success'; text: string}>
+  >({});
+
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   const registrationLookup = useMemo(() => {
     const map = new Map<string, RegistrationRecord>();
     for (const r of registrations) {
@@ -64,6 +105,22 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     }
     return map;
   }, [registrations]);
+
+  const rosterLookup = useMemo(() => {
+    const map = new Map<string, RosterPerson>();
+    for (const p of roster) {
+      map.set(p.name.trim().toLowerCase(), p);
+    }
+    return map;
+  }, [roster]);
+
+  const personSummaryLookup = useMemo(() => {
+    const map = new Map<string, PersonSummaryItem>();
+    for (const p of personSummary) {
+      map.set(p.name.trim().toLowerCase(), p);
+    }
+    return map;
+  }, [personSummary]);
 
   const unregisteredRoster = useMemo(() => {
     return roster.filter((person) => {
@@ -85,6 +142,178 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     ).length;
     return {totalRoster, registeredCount, totalSports, completeSports, issueSports};
   }, [roster.length, unregisteredRoster.length, sportSummary]);
+
+  const filteredRosterForAdd = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const effectiveQuery =
+      selectedPersonName && q === selectedPersonName.trim().toLowerCase() ? '' : q;
+    const list = effectiveQuery
+      ? roster.filter((p) => p.name.toLowerCase().includes(effectiveQuery))
+      : roster;
+    if (!addingSport) return list;
+    return [...list].sort((a, b) => {
+      const aReg = registrationLookup.get(a.name.trim().toLowerCase());
+      const bReg = registrationLookup.get(b.name.trim().toLowerCase());
+      const aInSport = Boolean(aReg?.roles?.[addingSport]);
+      const bInSport = Boolean(bReg?.roles?.[addingSport]);
+      if (aInSport !== bInSport) return aInSport ? 1 : -1;
+      const aCount = Object.keys(aReg?.roles || {}).length;
+      const bCount = Object.keys(bReg?.roles || {}).length;
+      return aCount - bCount;
+    });
+  }, [roster, searchTerm, selectedPersonName, addingSport, registrationLookup]);
+
+  const setFeedback = (sportName: string, type: 'error' | 'success', text: string) => {
+    setCardFeedback((prev) => ({...prev, [sportName]: {type, text}}));
+  };
+
+  const clearFeedback = (sportName: string) => {
+    setCardFeedback((prev) => {
+      if (!prev[sportName]) return prev;
+      const next = {...prev};
+      delete next[sportName];
+      return next;
+    });
+  };
+
+  const openAddDrawer = (sport: SportSummaryItem) => {
+    setAddingSport(sport.name);
+    setSelectedPersonName('');
+    setSearchTerm('');
+    setWeightInput('');
+    setDropdownOpen(false);
+    setConfirmRemoveKey(null);
+    setSelectedRole(sport.mainCount < sport.main ? 'ตัวจริง' : 'สำรอง');
+    clearFeedback(sport.name);
+  };
+
+  const closeAddDrawer = () => {
+    setAddingSport(null);
+    setSelectedPersonName('');
+    setSearchTerm('');
+    setWeightInput('');
+    setDropdownOpen(false);
+  };
+
+  const handleSelectCandidate = (person: RosterPerson) => {
+    setSelectedPersonName(person.name);
+    setSearchTerm(person.name);
+    setDropdownOpen(false);
+    const key = person.name.trim().toLowerCase();
+    const existingReg = registrationLookup.get(key);
+    const existingSummary = personSummaryLookup.get(key);
+    const knownWeight = existingReg?.weight ?? existingSummary?.weight ?? null;
+    setWeightInput(knownWeight ? String(knownWeight) : '');
+    if (addingSport) {
+      clearFeedback(addingSport);
+      const currentRoleInSport = existingReg?.roles?.[addingSport];
+      if (currentRoleInSport === 'ตัวจริง') setSelectedRole('ตัวจริง');
+      else if (currentRoleInSport === 'สำรอง') setSelectedRole('สำรอง');
+    }
+  };
+
+  const updatePlayerSportRole = async (
+    sportName: string,
+    playerName: string,
+    targetRole: ActiveRole | null,
+    actionKey: string,
+    weightOverride?: number | null,
+  ) => {
+    const key = playerName.trim().toLowerCase();
+    const existingReg = registrationLookup.get(key);
+    const rosterPerson = rosterLookup.get(key);
+    const summaryPerson = personSummaryLookup.get(key);
+
+    const resolvedName = rosterPerson?.name || existingReg?.name || summaryPerson?.name || playerName;
+    const rawGender = rosterPerson?.gender || existingReg?.gender || summaryPerson?.gender || '';
+    const resolvedGender: Gender | '' =
+      rawGender === 'ชาย' || rawGender === 'หญิง' ? rawGender : '';
+
+    if (!resolvedGender) {
+      setFeedback(sportName, 'error', `ไม่พบข้อมูลเพศของ ${resolvedName} ในทะเบียนรายชื่อ`);
+      return;
+    }
+
+    const nextRoles: Record<string, ActiveRole> = {...(existingReg?.roles || {})};
+    if (targetRole === null) {
+      delete nextRoles[sportName];
+    } else {
+      nextRoles[sportName] = targetRole;
+    }
+
+    const existingWeight = existingReg?.weight ?? summaryPerson?.weight ?? null;
+    const finalWeight =
+      weightOverride !== undefined && weightOverride !== null && Number.isFinite(weightOverride) && weightOverride > 0
+        ? weightOverride
+        : existingWeight;
+
+    const includesTugOfWar = Object.keys(nextRoles).some((s) => s.includes('ชักเย่อ'));
+    if (includesTugOfWar && !(finalWeight && finalWeight > 0)) {
+      setFeedback(
+        sportName,
+        'error',
+        `กรุณาระบุน้ำหนัก (กก.) ของ ${resolvedName} เนื่องจากมีรายชื่อในกีฬาชักเย่อ`,
+      );
+      return;
+    }
+
+    const substituteVal: SubstituteWillingness =
+      existingReg?.substitute === 'ไม่ใช่' ? 'ไม่ใช่' : 'ใช่';
+
+    clearFeedback(sportName);
+    setBusyKey(actionKey);
+    try {
+      const response = await submitRegistration({
+        action: 'register',
+        name: resolvedName,
+        gender: resolvedGender,
+        weight: finalWeight && finalWeight > 0 ? finalWeight : '',
+        roles: nextRoles,
+        sports: Object.keys(nextRoles),
+        position: existingReg?.position || '',
+        substitute: substituteVal,
+        note: existingReg?.note || '',
+      });
+      onDataUpdated(response);
+      setConfirmRemoveKey(null);
+      if (targetRole === null) {
+        setFeedback(sportName, 'success', `นำ ${resolvedName} ออกจาก ${sportName} เรียบร้อยแล้ว`);
+      } else if (actionKey.startsWith('switch:')) {
+        setFeedback(sportName, 'success', `ย้าย ${resolvedName} เป็น${targetRole} เรียบร้อยแล้ว`);
+      } else {
+        setFeedback(sportName, 'success', `เพิ่ม ${resolvedName} เป็น${targetRole} เรียบร้อยแล้ว`);
+        closeAddDrawer();
+      }
+    } catch (err) {
+      setFeedback(
+        sportName,
+        'error',
+        err instanceof Error ? err.message : 'ไม่สามารถอัปเดตรายชื่อได้ กรุณาลองใหม่อีกครั้ง',
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleConfirmAddToSport = async (sportName: string) => {
+    if (!selectedPersonName) {
+      setFeedback(sportName, 'error', 'กรุณาเลือกชื่อ-สกุลจากรายการ');
+      return;
+    }
+    const isTugOfWar = sportName.includes('ชักเย่อ');
+    const parsedWeight = weightInput.trim() === '' ? null : Number(weightInput);
+    if (isTugOfWar && !(parsedWeight !== null && Number.isFinite(parsedWeight) && parsedWeight > 0)) {
+      setFeedback(sportName, 'error', 'กรุณากรอกน้ำหนักโดยประมาณ (กก.) สำหรับกีฬาชักเย่อ');
+      return;
+    }
+    await updatePlayerSportRole(
+      sportName,
+      selectedPersonName,
+      selectedRole,
+      `add:${sportName}`,
+      parsedWeight,
+    );
+  };
 
   if (loading && sportSummary.length === 0) {
     return (
@@ -142,7 +371,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
           <div>
             <h2 className="text-xl font-bold text-slate-900">สรุปสถานะแยกตามชนิดกีฬา</h2>
             <p className="text-sm sm:text-base text-slate-500 mt-0.5">
-              เทียบจำนวนผู้สมัคร ชาย/หญิง และน้ำหนักรวมกับเกณฑ์กติกาของแต่ละสำนัก
+              เทียบจำนวนผู้สมัคร ชาย/หญิง และน้ำหนักรวม พร้อมเพิ่ม สลับ หรือเอาชื่อออกได้ทันที
             </p>
           </div>
           <button
@@ -156,11 +385,126 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
           {sportSummary.map((sport) => {
             const statusText = sport['สถานะ'] ?? sport.status ?? 'ขาด';
             const badge = getStatusBadgeStyle(statusText);
             const isTugOfWar = sport.name.includes('ชักเย่อ');
+            const isAddingHere = addingSport === sport.name;
+            const feedback = cardFeedback[sport.name];
+            const isAddingBusy = busyKey === `add:${sport.name}`;
+
+            const renderPlayerList = (names: string[], role: ActiveRole) => {
+              if (names.length === 0) {
+                return (
+                  <p className="text-sm text-slate-400">
+                    {role === 'ตัวจริง' ? 'ยังไม่มีตัวจริง' : 'ยังไม่มีสำรอง'}
+                  </p>
+                );
+              }
+              const nextSwitchRole: ActiveRole = role === 'ตัวจริง' ? 'สำรอง' : 'ตัวจริง';
+              return (
+                <ol className="space-y-2 text-sm text-slate-700">
+                  {names.map((playerName, idx) => {
+                    const keyLower = playerName.trim().toLowerCase();
+                    const reg = registrationLookup.get(keyLower);
+                    const personSum = personSummaryLookup.get(keyLower);
+                    const rosterPerson = rosterLookup.get(keyLower);
+                    const playerWeight = reg?.weight ?? personSum?.weight ?? null;
+                    const playerGender = reg?.gender || rosterPerson?.gender || personSum?.gender || '';
+                    const rowKey = `${sport.name}::${playerName}`;
+                    const isConfirming = confirmRemoveKey === rowKey;
+                    const isRowBusy =
+                      busyKey === `remove:${rowKey}` || busyKey === `switch:${rowKey}`;
+
+                    return (
+                      <li
+                        key={`${playerName}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 -mx-2 hover:bg-slate-50 transition-colors"
+                      >
+                        <span className="truncate min-w-0">
+                          <span className="text-slate-400 tabular-nums mr-1.5">{idx + 1}.</span>
+                          {playerName}
+                        </span>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isTugOfWar && playerWeight ? (
+                            <span className="text-xs sm:text-sm text-slate-500 tabular-nums mr-1">
+                              {playerWeight} กก.
+                            </span>
+                          ) : playerGender ? (
+                            <span className="text-xs sm:text-sm text-slate-400 mr-1">
+                              {playerGender === 'ชาย' ? 'ช' : 'ญ'}
+                            </span>
+                          ) : null}
+
+                          {isConfirming ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() =>
+                                  void updatePlayerSportRole(
+                                    sport.name,
+                                    playerName,
+                                    null,
+                                    `remove:${rowKey}`,
+                                  )
+                                }
+                                className="px-2 py-1 rounded text-xs font-semibold bg-red-600 hover:bg-red-700 disabled:bg-red-300 text-white whitespace-nowrap"
+                              >
+                                {isRowBusy ? 'กำลังลบ...' : 'ยืนยัน'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => setConfirmRemoveKey(null)}
+                                className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-200/70 whitespace-nowrap"
+                              >
+                                ยกเลิก
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyKey)}
+                                title={`ย้ายเป็น${nextSwitchRole}`}
+                                aria-label={`ย้าย ${playerName} ไปเป็น${nextSwitchRole} ใน ${sport.name}`}
+                                onClick={() =>
+                                  void updatePlayerSportRole(
+                                    sport.name,
+                                    playerName,
+                                    nextSwitchRole,
+                                    `switch:${rowKey}`,
+                                  )
+                                }
+                                className="p-1.5 rounded-md text-slate-400 hover:text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 transition-colors"
+                              >
+                                <ArrowLeftRight className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyKey)}
+                                title="เอาออกจากกีฬานี้"
+                                aria-label={`เอา ${playerName} ออกจาก ${sport.name}`}
+                                onClick={() => {
+                                  setConfirmRemoveKey(rowKey);
+                                  clearFeedback(sport.name);
+                                }}
+                                className="p-1.5 rounded-md text-slate-400 hover:text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              );
+            };
 
             return (
               <article
@@ -229,76 +573,225 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                     </div>
                   )}
 
+                  {/* Inline Add Action Bar */}
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs sm:text-sm text-slate-500">
+                      กด <ArrowLeftRight className="w-3.5 h-3.5 inline mx-0.5" /> เพื่อสลับตัวจริง/สำรอง หรือ{' '}
+                      <X className="w-3.5 h-3.5 inline mx-0.5" /> เพื่อเอาออก
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => (isAddingHere ? closeAddDrawer() : openAddDrawer(sport))}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                        isAddingHere
+                          ? 'bg-slate-100 text-slate-700 border-slate-300'
+                          : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                      }`}
+                    >
+                      {isAddingHere ? (
+                        <>
+                          <X className="w-4 h-4" />
+                          ปิดช่องเพิ่มชื่อ
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-4 h-4" />
+                          เพิ่มชื่อเข้ากีฬานี้
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Inline Add Player Drawer */}
+                  {isAddingHere && (
+                    <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+                      <div ref={dropdownRef} className="relative">
+                        <label
+                          htmlFor={`add-search-${sport.name}`}
+                          className="block text-sm font-semibold text-slate-800 mb-1.5"
+                        >
+                          เลือกบุคลากรเข้า {sport.name}
+                        </label>
+                        <div className="relative">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id={`add-search-${sport.name}`}
+                            type="text"
+                            value={searchTerm}
+                            onFocus={() => setDropdownOpen(true)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSearchTerm(val);
+                              setDropdownOpen(true);
+                              if (selectedPersonName && val !== selectedPersonName) {
+                                setSelectedPersonName('');
+                              }
+                            }}
+                            placeholder="พิมพ์ค้นหาหรือคลิกเพื่อเลือกรายชื่อ..."
+                            className="w-full h-11 pl-9 pr-9 rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          />
+                          <button
+                            type="button"
+                            aria-label="เปิดปิดรายการรายชื่อ"
+                            onClick={() => setDropdownOpen((o) => !o)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                          >
+                            <ChevronDown className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {dropdownOpen && (
+                          <ul className="absolute z-20 mt-1 w-full max-h-56 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg divide-y divide-slate-100">
+                            {filteredRosterForAdd.length === 0 ? (
+                              <li className="px-3.5 py-2.5 text-sm text-slate-500">
+                                ไม่พบรายชื่อที่ตรงกับ "{searchTerm}"
+                              </li>
+                            ) : (
+                              filteredRosterForAdd.map((person) => {
+                                const pKey = person.name.trim().toLowerCase();
+                                const pReg = registrationLookup.get(pKey);
+                                const roleInThisSport = pReg?.roles?.[sport.name];
+                                const totalCount = Object.keys(pReg?.roles || {}).length;
+                                const isPicked = selectedPersonName === person.name;
+                                return (
+                                  <li key={person.name}>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSelectCandidate(person)}
+                                      className={`w-full text-left px-3.5 py-2.5 text-sm flex items-center justify-between gap-2 transition-colors ${
+                                        isPicked
+                                          ? 'bg-indigo-50 text-indigo-950 font-semibold'
+                                          : 'hover:bg-slate-50 text-slate-800'
+                                      }`}
+                                    >
+                                      <span className="flex items-center gap-1.5 min-w-0">
+                                        {isPicked && <Check className="w-4 h-4 text-indigo-600 shrink-0" />}
+                                        <span className="truncate">{person.name}</span>
+                                      </span>
+                                      <span className="text-xs text-slate-500 whitespace-nowrap shrink-0">
+                                        {person.gender}
+                                        {roleInThisSport ? (
+                                          <span className="ml-1.5 font-semibold text-indigo-700">
+                                            · {roleInThisSport}อยู่แล้ว
+                                          </span>
+                                        ) : totalCount > 0 ? (
+                                          <span className="ml-1.5 text-slate-400">· ลง {totalCount} กีฬา</span>
+                                        ) : (
+                                          <span className="ml-1.5 text-amber-700">· ยังไม่ลง</span>
+                                        )}
+                                      </span>
+                                    </button>
+                                  </li>
+                                );
+                              })
+                            )}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-end gap-3">
+                        <div>
+                          <span className="block text-sm font-medium text-slate-700 mb-1">ตำแหน่ง</span>
+                          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-lg h-11 w-44">
+                            {(['ตัวจริง', 'สำรอง'] as const).map((rOption) => (
+                              <button
+                                key={rOption}
+                                type="button"
+                                onClick={() => setSelectedRole(rOption)}
+                                className={`rounded-md text-sm font-semibold transition-colors ${
+                                  selectedRole === rOption
+                                    ? rOption === 'ตัวจริง'
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'bg-amber-500 text-white shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                {rOption}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {isTugOfWar && (
+                          <div className="flex-1 min-w-[130px]">
+                            <label
+                              htmlFor={`add-weight-${sport.name}`}
+                              className="block text-sm font-medium text-slate-700 mb-1"
+                            >
+                              น้ำหนัก (กก.) <span className="text-red-600">*</span>
+                            </label>
+                            <input
+                              id={`add-weight-${sport.name}`}
+                              type="number"
+                              min={20}
+                              max={250}
+                              step="0.1"
+                              value={weightInput}
+                              onChange={(e) => setWeightInput(e.target.value)}
+                              placeholder="เช่น 65"
+                              className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-base tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                            />
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2 ml-auto">
+                          <button
+                            type="button"
+                            onClick={closeAddDrawer}
+                            disabled={isAddingBusy}
+                            className="h-11 px-3.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-200/70"
+                          >
+                            ยกเลิก
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isAddingBusy || !selectedPersonName}
+                            onClick={() => void handleConfirmAddToSport(sport.name)}
+                            className="h-11 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+                          >
+                            {isAddingBusy ? 'กำลังบันทึก...' : 'เพิ่มรายชื่อ'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Feedback Banner */}
+                  {feedback && (
+                    <div
+                      role={feedback.type === 'error' ? 'alert' : 'status'}
+                      className={`mt-3 flex items-center justify-between gap-2 rounded-lg px-3.5 py-2.5 text-sm border ${
+                        feedback.type === 'error'
+                          ? 'bg-red-50 border-red-200 text-red-800'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      }`}
+                    >
+                      <span>{feedback.text}</span>
+                      <button
+                        type="button"
+                        aria-label="ปิดข้อความ"
+                        onClick={() => clearFeedback(sport.name)}
+                        className="p-0.5 rounded opacity-70 hover:opacity-100"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
                   {/* Separate Main & Sub lists */}
                   <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <div className="text-sm font-semibold text-emerald-800 mb-2">
                         รายชื่อตัวจริง ({sport.mainNames.length})
                       </div>
-                      {sport.mainNames.length === 0 ? (
-                        <p className="text-sm text-slate-400">ยังไม่มีตัวจริง</p>
-                      ) : (
-                        <ol className="space-y-1.5 text-sm text-slate-700">
-                          {sport.mainNames.map((playerName, idx) => {
-                            const reg = registrationLookup.get(playerName.trim().toLowerCase());
-                            return (
-                              <li
-                                key={`${playerName}-${idx}`}
-                                className="flex items-baseline justify-between gap-2"
-                              >
-                                <span className="truncate">
-                                  <span className="text-slate-400 tabular-nums mr-1.5">{idx + 1}.</span>
-                                  {playerName}
-                                </span>
-                                {isTugOfWar && reg?.weight ? (
-                                  <span className="text-xs sm:text-sm text-slate-500 tabular-nums shrink-0">
-                                    {reg.weight} กก.
-                                  </span>
-                                ) : reg?.gender ? (
-                                  <span className="text-xs sm:text-sm text-slate-400 shrink-0">
-                                    {reg.gender === 'ชาย' ? 'ช' : 'ญ'}
-                                  </span>
-                                ) : null}
-                              </li>
-                            );
-                          })}
-                        </ol>
-                      )}
+                      {renderPlayerList(sport.mainNames, 'ตัวจริง')}
                     </div>
 
                     <div>
                       <div className="text-sm font-semibold text-amber-800 mb-2">
                         รายชื่อสำรอง ({sport.subNames.length})
                       </div>
-                      {sport.subNames.length === 0 ? (
-                        <p className="text-sm text-slate-400">ยังไม่มีสำรอง</p>
-                      ) : (
-                        <ol className="space-y-1.5 text-sm text-slate-700">
-                          {sport.subNames.map((playerName, idx) => {
-                            const reg = registrationLookup.get(playerName.trim().toLowerCase());
-                            return (
-                              <li
-                                key={`${playerName}-${idx}`}
-                                className="flex items-baseline justify-between gap-2"
-                              >
-                                <span className="truncate">
-                                  <span className="text-slate-400 tabular-nums mr-1.5">{idx + 1}.</span>
-                                  {playerName}
-                                </span>
-                                {isTugOfWar && reg?.weight ? (
-                                  <span className="text-xs sm:text-sm text-slate-500 tabular-nums shrink-0">
-                                    {reg.weight} กก.
-                                  </span>
-                                ) : reg?.gender ? (
-                                  <span className="text-xs sm:text-sm text-slate-400 shrink-0">
-                                    {reg.gender === 'ชาย' ? 'ช' : 'ญ'}
-                                  </span>
-                                ) : null}
-                              </li>
-                            );
-                          })}
-                        </ol>
-                      )}
+                      {renderPlayerList(sport.subNames, 'สำรอง')}
                     </div>
                   </div>
                 </div>

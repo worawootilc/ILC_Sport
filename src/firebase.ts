@@ -1,7 +1,10 @@
 import {initializeApp} from 'firebase/app';
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
   getAuth,
+  setPersistence,
   signInWithPopup,
   signOut,
   type User,
@@ -101,11 +104,24 @@ export interface AdminUserRecord {
   addedByUid: string;
 }
 
+let pendingSignIn: Promise<User> | null = null;
+
 export async function signInAdminWithGoogle(): Promise<User> {
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({prompt: 'select_account'});
-  const credential = await signInWithPopup(auth, provider);
-  return credential.user;
+  if (pendingSignIn) {
+    return pendingSignIn;
+  }
+  pendingSignIn = (async () => {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({prompt: 'select_account'});
+      const credential = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+      return credential.user;
+    } finally {
+      pendingSignIn = null;
+    }
+  })();
+  return pendingSignIn;
 }
 
 export async function signOutAdmin(): Promise<void> {
